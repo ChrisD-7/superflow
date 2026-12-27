@@ -1,0 +1,3 @@
+# Lets the person who sits at this computer create a virtual keyboard, so SuperFlow can press the paste keys.
+# It does not let any program read the real keyboard.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

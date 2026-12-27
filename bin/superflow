@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Starts SuperFlow with the Python that has its parts. install.sh puts them into the folder .venv.
+set -euo pipefail
+
+folder="$(dirname "$(dirname "$(readlink -f "$0")")")"
+
+for python in \
+  "${SUPERFLOW_PYTHON:-}" \
+  "$folder/.venv/bin/python" \
+  "${CONDA_PREFIX:+$CONDA_PREFIX/bin/python}" \
+  "$HOME"/{miniconda3,miniforge3,anaconda3}/envs/superflow/bin/python \
+  "$(command -v python3 || true)"; do
+  if [ -n "$python" ] && [ -x "$python" ]; then
+    export PYTHONPATH="$folder${PYTHONPATH:+:$PYTHONPATH}"
+    exec "$python" -m superflow "$@"
+  fi
+done
+
+echo "SuperFlow did not find Python. Please run install.sh in $folder" >&2
+exit 1

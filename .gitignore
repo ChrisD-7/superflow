@@ -1,0 +1,20 @@
+__pycache__/
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+tests/*.log
+tests/*.raw
+tests/e2e_result.txt
+*.rl-wal
+*.rl-shm
+dist/
+
+# Notes for agents and reviews, kept in the private repository
+memory.rl
+memory.md
+pmem.py
+HANDOFF.md
+plan.md
+review/

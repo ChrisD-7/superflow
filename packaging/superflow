@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Starts the downloaded SuperFlow with the Python that came with it.
+set -euo pipefail
+
+folder="$(dirname "$(dirname "$(readlink -f "$0")")")"
+export SUPERFLOW_PROGRAM="$folder/bin/superflow"
+unset PYTHONHOME PYTHONPATH
+exec "$folder/python/bin/python3" -s -m superflow "$@"

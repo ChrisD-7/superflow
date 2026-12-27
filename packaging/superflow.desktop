@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SuperFlow
+Comment=Private dictation and meeting notes
+Exec=superflow app
+Icon=superflow
+Terminal=false
+Categories=Utility;Accessibility;AudioVideo;
+Keywords=dictation;speech;voice;microphone;meeting;transcribe;
+StartupWMClass=SuperFlowHub

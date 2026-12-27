@@ -1,0 +1,15 @@
+Package: superflow
+Version: @VERSION@
+Architecture: amd64
+Maintainer: SuperFlow Contributors <superflow@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, pipewire-bin, pulseaudio-utils, libxext6, libx11-6
+Recommends: wl-clipboard | xclip, google-chrome-stable | chromium | chromium-browser | brave-browser
+Section: sound
+Priority: optional
+Homepage: https://github.com/ChrisD-7/superflow
+Description: Private dictation and meeting notes for Linux
+ SuperFlow turns speech into text in any app, and records and transcribes
+ meetings. Speech recognition runs on this computer: no account, no cloud,
+ no subscription. It brings its own Python and speech engine. Speech models
+ are downloaded at the first start.
