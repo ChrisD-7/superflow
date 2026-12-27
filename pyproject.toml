@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "superflow"
+dynamic = ["version"]
+description = "Private dictation and meeting notes for Linux. Everything stays on your computer."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "LicenseRef-MITNC-1.0" }
+authors = [{ name = "SuperFlow Contributors" }]
+dependencies = [
+  "numpy>=1.26.0",
+  "onnxruntime>=1.24.4",
+  # The first version that can run Cohere Transcribe 2. Change this to "onnx-asr>=0.14.0" when that is released.
+  "onnx-asr @ git+https://github.com/istupakov/onnx-asr@6febc4401ccc0a3adeb22b022b75e0d509a1f3f2",
+]
+
+[project.optional-dependencies]
+# Install these with "superflow add", for example: superflow add whisper
+whisper = [
+  "faster-whisper>=1.1.0",
+]
+nvidia = [
+  # What faster-whisper needs for an NVIDIA graphics card.
+  "nvidia-cublas-cu12",
+  "nvidia-cudnn-cu12>=9,<10",
+]
+graphics = [
+  # Lets ONNX Runtime use graphics cards of all makers. Made by Microsoft.
+  "onnxruntime-ep-webgpu>=0.6.0",
+]
+transformers = [
+  "transformers>=4.45.0",
+  "torch>=2.2.0",
+]
+dev = [
+  "pytest>=8.0",
+  "ruff==0.17.7",
+]
+
+[project.scripts]
+superflow = "superflow.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["superflow*"]
+
+[tool.setuptools.package-data]
+superflow = ["web/*", "icon.svg", "60-superflow.rules", "speech/catalogue.json", "speech/sample.wav"]
+
+[tool.setuptools.dynamic]
+version = { attr = "superflow.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["pmem.py", "review"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RUF", "BLE", "D1"]
+# Names say enough in __init__ methods, short functions and tests. RUF001 and RUF012 warn about
+# foreign letters and about tables in classes, and we use both on purpose.
+ignore = ["D103", "D105", "D107", "RUF001", "RUF012", "SIM115"]
+
+[tool.ruff.lint.per-file-ignores]
+"superflow/edge_pill.py" = ["E402"] # GTK wants its version before it is imported.
+"superflow/pill_drawing.py" = ["E402"]
+"tests/*" = ["BLE001", "D"]

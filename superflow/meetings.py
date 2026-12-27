@@ -1,0 +1,159 @@
+"""Meeting notes: one Markdown file for each meeting, next to its recording.
+
+The order of work is what keeps a meeting safe. The note is written first and
+the sound goes straight into the meetings folder. Transcribing comes last. If
+anything fails on the way, the recording is still there and can be tried again.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+from datetime import datetime
+from pathlib import Path
+
+from .paths import meetings_dir, write_private
+
+# What a note says about itself until its text is ready. A finished note says nothing.
+RECORDING = "recording"
+WAITING = "waiting for transcription"
+
+_STEM = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
+_STARTED = re.compile(r"meeting-(\d{8}-\d{6})")
+_EMPTY = "(No speech recognized)"
+
+
+@dataclass(frozen=True)
+class Meeting:
+    """One meeting. `stem` is its file name without the ending."""
+
+    stem: str
+    title: str
+    started: datetime
+    duration: float = 0.0
+    language: str = ""
+    model: str = ""
+    status: str = ""
+    problem: str = ""
+    transcript: str = ""
+
+    @property
+    def note(self) -> Path:
+        """Return the Markdown file."""
+        return meetings_dir() / f"{self.stem}.md"
+
+    @property
+    def audio(self) -> Path:
+        """Return the recording, which may no longer exist."""
+        return meetings_dir() / f"{self.stem}.wav"
+
+    def markdown(self) -> str:
+        """Return the note as text."""
+        details = {
+            "Duration": f"{self.duration:.1f} s",
+            "Language": self.language or "unknown",
+            "Model": self.model,
+            "Status": self.status,
+            "Problem": self.problem,
+        }
+        lines = "\n".join(f"- {name}: {value}" for name, value in details.items() if value)
+        text = self.transcript.strip() or ("" if self.status else _EMPTY)
+        return f"# {self.title}\n\n{lines}\n\n## Transcript\n\n{text}\n"
+
+    def save(self, **changes: object) -> Meeting:
+        """Write the note, with these changes, and return the new version."""
+        updated = replace(self, **changes)  # type: ignore[arg-type]
+        write_private(updated.note, updated.markdown())
+        return updated
+
+    def summary(self) -> dict[str, object]:
+        """Return the short form for the Hub's list."""
+        return {
+            "stem": self.stem,
+            "title": self.title,
+            "ts": self.started.isoformat(timespec="seconds"),
+            "duration": self.duration,
+            "language": self.language,
+            "model": self.model,
+            "status": self.status,
+            "problem": self.problem,
+            "preview": " ".join(self.transcript.split())[:160],
+            "has_audio": self.audio.exists(),
+        }
+
+
+def new_meeting() -> Meeting:
+    """Create and save an empty note for a meeting that starts now."""
+    started = datetime.now().astimezone()
+    stem = first = f"meeting-{started:%Y%m%d-%H%M%S}"
+    number = 1
+    while (meetings_dir() / f"{stem}.md").exists():
+        number += 1
+        stem = f"{first}-{number}"
+    title = f"Meeting, {started.day} {started:%B %Y %H:%M}"
+    return Meeting(stem, title, started, status=RECORDING).save()
+
+
+def read_meeting(stem: str) -> Meeting | None:
+    """Return one meeting, or None if there is no such note."""
+    if not _STEM.fullmatch(stem):
+        return None  # Keeps names like "../secret" out.
+    path = meetings_dir() / f"{stem}.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+
+    head, _, transcript = text.partition("## Transcript")
+    found = dict(re.findall(r"^- (\w+): *(.*)$", head, re.MULTILINE))
+    title = re.search(r"^# (.+)$", head, re.MULTILINE)
+    seconds = re.match(r"\d+(?:\.\d+)?", found.get("Duration", ""))
+    if name := _STARTED.match(stem):
+        started = datetime.strptime(name[1], "%Y%m%d-%H%M%S").astimezone()
+    else:
+        started = datetime.fromtimestamp(path.stat().st_mtime).astimezone()
+    return Meeting(
+        stem=stem,
+        title=title[1].strip() if title else stem,
+        started=started,
+        duration=float(seconds[0]) if seconds else 0.0,
+        language=found.get("Language", ""),
+        model=found.get("Model", ""),
+        status=found.get("Status", ""),
+        problem=found.get("Problem", ""),
+        transcript=transcript.strip() if transcript else head.strip(),
+    )
+
+
+def list_meetings() -> list[Meeting]:
+    """Return all meetings, newest first."""
+    stems = (path.stem for path in meetings_dir().glob("*.md"))
+    found = [meeting for stem in stems if (meeting := read_meeting(stem))]
+    return sorted(found, key=lambda meeting: meeting.started, reverse=True)
+
+
+def unfinished_meetings(except_for: str = "") -> list[Meeting]:
+    """Return meetings that still need their text, oldest first.
+
+    `except_for` is the meeting that is being recorded right now. Any other note
+    that still says "recording" belongs to an app that crashed.
+    """
+    found = []
+    for meeting in reversed(list_meetings()):
+        if meeting.stem == except_for:
+            continue
+        if meeting.status and meeting.audio.exists():
+            found.append(meeting.save(status=WAITING))
+        elif meeting.status:
+            meeting.save(status="", problem="The recording is missing.")
+    return found
+
+
+def delete_meeting(stem: str) -> bool:
+    """Remove a note and its recording. Return False if it is not there."""
+    meeting = read_meeting(stem)
+    if meeting is None:
+        return False
+    meeting.audio.unlink(missing_ok=True)
+    meeting.note.unlink()
+    return True

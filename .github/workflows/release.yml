@@ -1,0 +1,56 @@
+# Builds the downloadable app when a version tag such as v0.5.0 is pushed, tests it, and makes a draft release.
+# Someone checks the draft and publishes it by hand.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: # Builds and tests without a release, to try the packaging.
+  pull_request: # The same, when a change touches the packaging.
+    paths: ["packaging/**", ".github/workflows/release.yml", "pyproject.toml"]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # To create the draft release.
+    steps:
+      # The long numbers are exact versions. A name such as "v7" could be moved to other code later.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.11.6
+      - run: sudo apt-get update && sudo apt-get install --yes rpm # rpmbuild, for the .rpm
+      - name: The tag must match the version in the code
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' superflow/__init__.py)"
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME, but the code says $version." >&2; exit 1; }
+      - run: packaging/build.sh
+      - name: Install the package and use it
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ./dist/superflow_*_amd64.deb
+          superflow --version
+          superflow doctor || true # A server has no microphone and no desktop.
+          sudo apt-get remove --yes superflow
+      - name: Install the folder and use it
+        run: |
+          mkdir unpacked && tar -xzf dist/superflow-*-linux-x86_64.tar.gz -C unpacked
+          unpacked/superflow/install.sh </dev/null
+          ~/.local/bin/superflow --version
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: superflow-linux
+          path: dist/
+      - name: Draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --draft --generate-notes --title "SuperFlow ${GITHUB_REF_NAME#v}"

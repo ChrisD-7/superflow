@@ -1,0 +1,8 @@
+#!/bin/sh
+# Lets the person at the computer use a virtual keyboard at once, so SuperFlow can paste.
+set -e
+if [ "$1" = configure ] && command -v udevadm >/dev/null; then
+  udevadm control --reload-rules || true
+  udevadm trigger --name-match=uinput || true
+fi
+exit 0

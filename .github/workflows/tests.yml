@@ -1,0 +1,40 @@
+# Runs all tests for every change. They need no microphone, no speech model and no graphics card.
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      # The long numbers are exact versions. A name such as "v7" could be moved to other code later.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: sudo apt-get update && sudo apt-get install --yes python3-gi gir1.2-gtk-4.0 # To draw the pill.
+      - run: pip install --editable '.[dev]'
+      - run: pytest
+
+  style:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx run --spec "$(grep -o 'ruff==[0-9.]*' pyproject.toml)" ruff check
+      - run: pipx run --spec "$(grep -o 'ruff==[0-9.]*' pyproject.toml)" ruff format --check
+      - run: node --check superflow/web/app.js
+      - run: shellcheck --severity=warning install.sh bin/superflow packaging/*.sh packaging/superflow packaging/deb/post*

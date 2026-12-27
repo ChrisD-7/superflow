@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SuperFlow Hub</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='8' fill='%230c3b33'/%3E%3Crect x='6' y='11' width='2.4' height='6' rx='1.2' fill='%23ffffff'/%3E%3Crect x='10.4' y='7' width='2.4' height='14' rx='1.2' fill='%23ffffff'/%3E%3Crect x='14.8' y='9' width='2.4' height='10' rx='1.2' fill='%23ffffff'/%3E%3Crect x='19.2' y='5' width='2.4' height='18' rx='1.2' fill='%23ffffff' opacity='0.88'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar (216px, warm stone, no harsh divider) -->
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-header">
+        <div class="brand">
+          <svg class="brand-logo" width="22" height="22" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <rect width="28" height="28" rx="7" fill="var(--brand-fill)"/>
+            <rect x="6" y="11" width="2.4" height="6" rx="1.2" fill="var(--brand-ink)"/>
+            <rect x="10.4" y="7" width="2.4" height="14" rx="1.2" fill="var(--brand-ink)"/>
+            <rect x="14.8" y="9" width="2.4" height="10" rx="1.2" fill="var(--brand-ink)"/>
+            <rect x="19.2" y="5" width="2.4" height="18" rx="1.2" fill="var(--brand-ink)" opacity="0.85"/>
+          </svg>
+          <span class="brand-name">SuperFlow</span>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="sidebar-nav">
+        <button class="nav-item active" data-page="home" type="button">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 8.5L10 3l7 5.5V16a1 1 0 0 1-1 1h-4v-4.5a1 1 0 0 0-1-1H9a1 1 0 0 0-1 1V17H4a1 1 0 0 1-1-1V8.5z"/>
+          </svg>
+          <span>Home</span>
+        </button>
+
+        <button class="nav-item" data-page="meetings" type="button">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="14" height="12" rx="2"/>
+            <path d="M7 9h6M7 12.5h4"/>
+          </svg>
+          <span>Meetings</span>
+        </button>
+
+        <button class="nav-item" data-page="models" type="button">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 2.5L16.5 6.2v7.6L10 17.5 3.5 13.8V6.2L10 2.5z"/>
+            <path d="M3.5 6.2L10 10l6.5-3.8M10 10v7.5"/>
+          </svg>
+          <span>Models</span>
+        </button>
+
+        <button class="nav-item" data-page="insights" type="button">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 15V10M10 15V5M16 15V8"/>
+          </svg>
+          <span>Insights</span>
+        </button>
+
+        <button class="nav-item" data-page="dictionary" type="button">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H16v14H5.5A1.5 1.5 0 0 1 4 15.5v-11z"/>
+            <path d="M7 7.5h6M7 10.5h4"/>
+          </svg>
+          <span>Dictionary</span>
+        </button>
+
+        <button class="nav-item" data-page="snippets" type="button">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 3L5.5 11H10l-1 6 5.5-8H10l1-6z"/>
+          </svg>
+          <span>Snippets</span>
+        </button>
+
+        <button class="nav-item" data-page="scratchpad" type="button">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12.5 3.5l4 4L7 17H3v-4l9.5-9.5z"/>
+          </svg>
+          <span>Scratchpad</span>
+        </button>
+
+        <button class="nav-item" data-page="settings" type="button">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="10" cy="10" r="2.75"/>
+            <path d="M10 3v1.5M10 15.5V17M3 10h1.5M15.5 10H17M5.05 5.05l1.06 1.06M13.89 13.89l1.06 1.06M14.95 5.05l-1.06 1.06M6.11 13.89l-1.06 1.06"/>
+          </svg>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <!-- Quiet Status Footer (clickable to toggle dictation) -->
+      <div class="sidebar-footer">
+        <button class="status-footer-btn" id="sidebar-status-btn" type="button" title="Click to toggle dictation">
+          <span class="status-dot" id="pill-status-dot"></span>
+          <span class="status-footer-text" id="pill-status-text">Ready · —</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Inset Rounded Main Sheet -->
+    <div class="main-sheet">
+      <div class="sheet-topbar">
+        <button class="theme-toggle" id="theme-toggle-btn" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">
+          <svg class="theme-icon icon-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <circle cx="10" cy="10" r="3.5"/>
+            <path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M15.3 4.7l-1.1 1.1M5.8 14.2l-1.1 1.1"/>
+          </svg>
+          <svg class="theme-icon icon-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16.5 11.8A6.5 6.5 0 0 1 8.2 3.5a6.5 6.5 0 1 0 8.3 8.3z"/>
+          </svg>
+        </button>
+      </div>
+
+      <main class="content-scroll" id="main-content">
+        <div class="page-container">
+
+          <!-- 1. HOME -->
+          <section class="page active" id="page-home" data-page="home">
+            <h1 class="hero-title" id="home-greeting">Welcome back</h1>
+            <div class="editorial-banner" id="home-alert" role="status" hidden></div>
+
+            <div class="home-layout">
+              <div class="home-left">
+                <div class="soft-toolbar">
+                  <div class="segmented" role="tablist" aria-label="Dictation timeframe">
+                    <button class="seg-btn active" data-range="today" type="button">Today</button>
+                    <button class="seg-btn" data-range="past" type="button">Past</button>
+                  </div>
+                  <div class="toolbar-actions">
+                    <button class="btn btn-secondary" id="home-meeting-btn" type="button">Start Meeting</button>
+                    <button class="btn btn-primary" id="home-dictate-btn" type="button">Dictate</button>
+                  </div>
+                </div>
+
+                <div class="feed-section-head">
+                  <span class="micro-label" id="home-feed-label">TODAY'S DICTATIONS</span>
+                  <div class="inline-search-box" id="home-search-box">
+                    <button class="icon-btn" id="home-search-toggle" type="button" title="Search dictations" aria-label="Search dictations">
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
+                        <circle cx="9" cy="9" r="5.5"/>
+                        <path d="M13.2 13.2L17 17" stroke-linecap="round"/>
+                      </svg>
+                    </button>
+                    <input type="search" id="home-search-input" class="inline-search-input" placeholder="Filter..." hidden autocomplete="off">
+                  </div>
+                </div>
+
+                <div class="hairline-card" id="home-feed-list"></div>
+              </div>
+
+              <aside class="home-right">
+                <div class="soft-card stats-panel">
+                  <div class="stats-list">
+                    <div class="stat-inline">
+                      <span class="serif-num" id="home-stat-total-words">0</span>
+                      <span class="stat-caption">total words</span>
+                    </div>
+                    <div class="stat-inline">
+                      <span class="serif-num" id="home-stat-meetings">0</span>
+                      <span class="stat-caption">notes recorded</span>
+                    </div>
+                    <div class="stat-inline">
+                      <span class="serif-num" id="home-stat-streak">0</span>
+                      <span class="stat-caption">day streak</span>
+                    </div>
+                  </div>
+                  <div class="hairline-sep"></div>
+                  <div class="engine-block">
+                    <div class="engine-row">
+                      <span class="engine-key">Engine</span>
+                      <span class="engine-val" id="home-model-val">—</span>
+                    </div>
+                    <div class="engine-row">
+                      <span class="engine-key">Shortcut</span>
+                      <span class="kbd-group" data-hotkey></span>
+                    </div>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </section>
+
+          <!-- 2. MEETINGS -->
+          <section class="page" id="page-meetings" data-page="meetings">
+            <div class="page-head">
+              <h1 class="page-title-serif">Meetings</h1>
+              <div class="page-head-actions">
+                <div class="pill-search-wrap">
+                  <svg class="search-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                    <circle cx="9" cy="9" r="5.5"/>
+                    <path d="M13.2 13.2L17 17" stroke-linecap="round"/>
+                  </svg>
+                  <input type="search" id="meetings-search" class="pill-search-input" placeholder="Search" autocomplete="off">
+                </div>
+                <div class="meeting-timer" id="meeting-timer" hidden>
+                  <span class="rec-pulse"></span>
+                  <span id="meeting-timer-value">00:00</span>
+                </div>
+                <button class="btn btn-primary" id="meetings-record-btn" type="button">Start Meeting</button>
+              </div>
+            </div>
+
+            <div class="underline-tabs">
+              <button class="tab-btn active" type="button">Past notes</button>
+            </div>
+
+            <div class="split-pane meetings-split">
+              <div class="hairline-card split-list" id="meetings-list"></div>
+              <div class="hairline-card split-detail" id="meeting-detail">
+                <div class="empty-state">
+                  <p class="empty-title">Select a meeting</p>
+                  <p class="empty-sub">Choose a saved meeting to read notes, transcript, and audio.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2b. MODELS -->
+          <section class="page" id="page-models" data-page="models">
+            <div class="page-head">
+              <h1 class="page-title-serif">Models</h1>
+              <button class="btn btn-secondary" id="models-refresh-btn" type="button">Refresh</button>
+            </div>
+
+            <div class="soft-card model-active-banner" id="models-active-banner">
+              <div>
+                <span class="micro-label">YOUR MODEL</span>
+                <div class="model-active-title">
+                  <strong id="models-active-name">—</strong>
+                  <span class="badge badge-muted" id="models-active-device">—</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="feed-section-head feed-section-spaced">
+              <span class="micro-label">CHECKED BY SUPERFLOW</span>
+            </div>
+            <div class="hairline-card models-list" id="models-list"></div>
+
+            <div class="feed-section-head feed-section-spaced">
+              <span class="micro-label">OTHER MODELS</span>
+            </div>
+            <div class="hairline-card settings-card">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <label for="models-unchecked" class="setting-label">Allow models that SuperFlow has not checked</label>
+                  <p class="setting-desc">Anyone can publish a model on Hugging Face. SuperFlow locks every model away from your files and the internet, but it cannot tell you how good these are.</p>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="models-unchecked">
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="hf-search-card" id="hf-search-card" hidden>
+                <form class="hf-search-bar" id="hf-search-form">
+                  <input type="text" id="hf-search-input" class="hf-input" aria-label="Search Hugging Face" placeholder="Search Hugging Face" autocomplete="off">
+                  <button class="btn btn-primary" type="submit">Search</button>
+                </form>
+                <div class="hf-results" id="hf-search-results" role="status" hidden></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. INSIGHTS -->
+          <section class="page" id="page-insights" data-page="insights">
+            <div class="page-head">
+              <h1 class="page-title-serif">Insights</h1>
+            </div>
+
+            <div class="insights-bento">
+              <!-- Left card: Streak + compact 12x7 heatmap -->
+              <div class="hairline-card bento-card">
+                <div class="bento-card-head">
+                  <span class="bento-label">Streak</span>
+                  <span class="serif-num-sm" id="insights-streak-val">0 days</span>
+                </div>
+                <div class="heatmap-month-row" id="heatmap-months"></div>
+                <div class="heatmap-grid" id="insights-heatmap"></div>
+                <div class="heatmap-footer">
+                  <span class="muted-xs">12 weeks</span>
+                  <div class="heatmap-legend">
+                    <span>Less</span>
+                    <span class="hm-sq level-0"></span>
+                    <span class="hm-sq level-1"></span>
+                    <span class="hm-sq level-2"></span>
+                    <span class="hm-sq level-3"></span>
+                    <span class="hm-sq level-4"></span>
+                    <span>More</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Middle column: 2 stacked cards -->
+              <div class="bento-stack">
+                <div class="hairline-card bento-card">
+                  <span class="bento-label">Words dictated</span>
+                  <div class="bento-kpi">
+                    <span class="serif-num-lg" id="insights-total-words">0</span>
+                    <span class="stat-caption"><span id="insights-today-words">0</span> today</span>
+                  </div>
+                </div>
+
+                <div class="hairline-card bento-card">
+                  <span class="bento-label">Meetings recorded</span>
+                  <div class="bento-kpi-row">
+                    <span class="serif-num-lg" id="insights-meetings-count">0</span>
+                    <button class="btn btn-primary btn-pill" id="insights-meeting-btn" type="button">Start Meeting</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right tall signature card (#0c3b33) -->
+              <div class="signature-card bento-card">
+                <span class="bento-label-light">Dictation speed</span>
+                <div class="gauge-wrap">
+                  <svg class="wpm-gauge" viewBox="0 0 200 124" aria-label="Dictation speed gauge">
+                    <path class="gauge-track" d="M 22 104 A 78 78 0 0 1 178 104" fill="none" stroke-width="12" stroke-linecap="round"/>
+                    <path class="gauge-fill" id="wpm-gauge-arc" d="M 22 104 A 78 78 0 0 1 178 104" fill="none" stroke-width="12" stroke-linecap="round" stroke-dasharray="245.04" stroke-dashoffset="245.04"/>
+                    <text x="100" y="90" text-anchor="middle" class="gauge-value" id="insights-wpm-value">0</text>
+                    <text x="100" y="109" text-anchor="middle" class="gauge-unit">WPM average</text>
+                  </svg>
+                </div>
+                <p class="signature-foot">Measured across your recent voice sessions.</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4. DICTIONARY -->
+          <section class="page" id="page-dictionary" data-page="dictionary">
+            <div class="page-head">
+              <h1 class="page-title-serif">Dictionary</h1>
+              <button class="btn btn-primary" id="dict-add-toggle" type="button">Add new</button>
+            </div>
+
+            <form class="soft-card inline-composer" id="dictionary-form" hidden>
+              <div class="composer-field">
+                <label for="dict-wrong">Spoken term</label>
+                <input id="dict-wrong" type="text" placeholder="e.g. super flow" required autocomplete="off">
+              </div>
+              <div class="composer-field">
+                <label for="dict-right">Replacement</label>
+                <input id="dict-right" type="text" placeholder="e.g. SuperFlow" required autocomplete="off">
+              </div>
+              <div class="composer-actions">
+                <button class="btn btn-secondary" id="dict-cancel-btn" type="button">Cancel</button>
+                <button class="btn btn-primary" type="submit">Save</button>
+              </div>
+            </form>
+
+            <div class="tabs-bar">
+              <div class="underline-tabs">
+                <button class="tab-btn active" type="button">Personal dictionary</button>
+              </div>
+              <input type="search" id="dict-search" class="subtle-search" placeholder="Search dictionary..." autocomplete="off">
+            </div>
+
+            <div class="editorial-banner" id="dict-banner">
+              <div class="banner-copy">
+                <strong>Teach SuperFlow your vocabulary</strong>
+                <span>Names, acronyms, and domain terms are corrected automatically on every dictation.</span>
+              </div>
+              <button class="banner-close" data-dismiss="dict-banner" type="button" aria-label="Dismiss">&times;</button>
+            </div>
+
+            <div class="hairline-card" id="dictionary-list"></div>
+          </section>
+
+          <!-- 5. SNIPPETS -->
+          <section class="page" id="page-snippets" data-page="snippets">
+            <div class="page-head">
+              <h1 class="page-title-serif">Snippets</h1>
+              <button class="btn btn-primary" id="snippet-add-toggle" type="button">Add new</button>
+            </div>
+
+            <form class="soft-card inline-composer" id="snippets-form" hidden>
+              <div class="composer-field">
+                <label for="snippet-trigger">Trigger phrase</label>
+                <input id="snippet-trigger" type="text" placeholder="e.g. my email" required autocomplete="off">
+              </div>
+              <div class="composer-field composer-grow">
+                <label for="snippet-expansion">Expanded text</label>
+                <input id="snippet-expansion" type="text" placeholder="e.g. alex@example.com" required autocomplete="off">
+              </div>
+              <div class="composer-actions">
+                <button class="btn btn-secondary" id="snippet-cancel-btn" type="button">Cancel</button>
+                <button class="btn btn-primary" type="submit">Save</button>
+              </div>
+            </form>
+
+            <div class="tabs-bar">
+              <div class="underline-tabs">
+                <button class="tab-btn active" type="button">Personal snippets</button>
+              </div>
+              <input type="search" id="snippet-search" class="subtle-search" placeholder="Search snippets..." autocomplete="off">
+            </div>
+
+            <div class="editorial-banner" id="snippet-banner">
+              <div class="banner-copy">
+                <strong>Expand short phrases into full text</strong>
+                <span>Say a trigger phrase naturally and SuperFlow inserts the full block instantly.</span>
+              </div>
+              <button class="banner-close" data-dismiss="snippet-banner" type="button" aria-label="Dismiss">&times;</button>
+            </div>
+
+            <div class="hairline-card" id="snippets-list"></div>
+          </section>
+
+          <!-- 6. SCRATCHPAD -->
+          <section class="page" id="page-scratchpad" data-page="scratchpad">
+            <div class="page-head">
+              <h1 class="page-title-serif">Scratchpad</h1>
+              <button class="btn btn-primary" id="scratchpad-new-btn" type="button">New note</button>
+            </div>
+
+            <div class="editorial-banner" id="scratchpad-banner">
+              <div class="banner-copy">
+                <strong>A quiet place for rough drafts</strong>
+                <span>Notes auto-save locally as you type or dictate.</span>
+              </div>
+              <button class="banner-close" data-dismiss="scratchpad-banner" type="button" aria-label="Dismiss">&times;</button>
+            </div>
+
+            <div class="scratchpad-layout">
+              <div class="scratchpad-recents">
+                <span class="micro-label">RECENTS</span>
+                <div class="hairline-card recents-list" id="scratchpad-list"></div>
+              </div>
+
+              <div class="scratchpad-canvas">
+                <div class="empty-state" id="scratchpad-empty">
+                  <p class="empty-title">No note selected</p>
+                  <p class="empty-sub">Create a note or pick one from Recents.</p>
+                </div>
+                <div class="editor-inner" id="scratchpad-editor-inner" hidden>
+                  <div class="editor-toolbar">
+                    <input type="text" id="scratchpad-title" class="editor-title-input" placeholder="Untitled note">
+                    <div class="editor-actions">
+                      <span class="save-indicator" id="scratchpad-save-status">Saved</span>
+                      <button class="icon-btn" id="scratchpad-copy-btn" type="button" title="Copy note" aria-label="Copy note">
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="7" y="7" width="9" height="9" rx="1.5"/>
+                          <path d="M4 13V5a1.5 1.5 0 0 1 1.5-1.5H13"/>
+                        </svg>
+                      </button>
+                      <button class="icon-btn icon-btn-danger" id="scratchpad-delete-btn" type="button" title="Delete note" aria-label="Delete note">
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M4 6h12M8 6V4h4v2M6 6l.8 10h6.4L14 6"/>
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                  <textarea id="scratchpad-body" class="editor-textarea" placeholder="Start writing..."></textarea>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 7. SETTINGS -->
+          <section class="page" id="page-settings" data-page="settings">
+            <div class="page-head">
+              <h1 class="page-title-serif">Settings</h1>
+            </div>
+
+            <div class="settings-stack">
+              <div class="settings-section">
+                <span class="micro-label">SPEECH ENGINE</span>
+                <div class="hairline-card settings-card">
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-model" class="setting-label">Speech model</label>
+                      <p class="setting-desc">The models on this computer. You can download more on the Models page.</p>
+                    </div>
+                    <div class="setting-inline-actions">
+                      <select id="setting-model" class="select-input"></select>
+                      <button class="btn btn-secondary" id="settings-browse-models-btn" type="button">All models</button>
+                    </div>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-mic" class="setting-label">Microphone</label>
+                      <p class="setting-desc">Choose which PipeWire/PulseAudio input device to record from.</p>
+                    </div>
+                    <select id="setting-mic" class="select-input">
+                      <option value="">System default</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-language" class="setting-label">Language</label>
+                      <p class="setting-desc">Choose your language if you always speak the same one. The text gets better.</p>
+                    </div>
+                    <select id="setting-language" class="select-input">
+                      <option value="auto">Automatic</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-device" class="setting-label">Run on</label>
+                      <p class="setting-desc">SuperFlow uses the graphics card if it can, and the processor if not.</p>
+                    </div>
+                    <select id="setting-device" class="select-input">
+                      <option value="auto">Automatic</option>
+                      <option value="cpu">Processor only</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <span class="micro-label">TEXT &amp; FORMATTING</span>
+                <div class="hairline-card settings-card">
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <span class="setting-label">Insert text automatically</span>
+                      <p class="setting-desc">Insert transcribed text directly into the active window.</p>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="setting-insert">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-insert-mode" class="setting-label">Insertion method</label>
+                      <p class="setting-desc">How the text gets into your app. Your clipboard is put back afterwards.</p>
+                    </div>
+                    <select id="setting-insert-mode" class="select-input">
+                      <option value="auto">Paste, also in terminals</option>
+                      <option value="clipboard">Paste with Ctrl+V, not in terminals</option>
+                      <option value="uinput">Type each letter, US keyboard only</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <span class="setting-label">Drop filler words</span>
+                      <p class="setting-desc">Remove "um", "uh", and hesitation markers automatically.</p>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="setting-fillers">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <span class="setting-label">Spoken punctuation</span>
+                      <p class="setting-desc">Convert spoken cues like "comma" or "new line" into punctuation.</p>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="setting-punctuation">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <span class="micro-label">PRIVACY</span>
+                <div class="hairline-card settings-card">
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-keep-days" class="setting-label">Keep dictations</label>
+                      <p class="setting-desc">Your words stay on this computer. The sound is deleted as soon as the text is ready.</p>
+                    </div>
+                    <select id="setting-keep-days" class="select-input">
+                      <option value="">Forever</option>
+                      <option value="365">One year</option>
+                      <option value="90">90 days</option>
+                      <option value="30">30 days</option>
+                      <option value="7">7 days</option>
+                      <option value="0">Not at all</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <span class="micro-label">DESKTOP</span>
+                <div class="hairline-card settings-card">
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-theme" class="setting-label">Theme</label>
+                      <p class="setting-desc">Warm editorial light or low-glare dark.</p>
+                    </div>
+                    <select id="setting-theme" class="select-input">
+                      <option value="light">Light</option>
+                      <option value="dark">Dark</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-user-name" class="setting-label">Display name</label>
+                      <p class="setting-desc">Optional greeting name shown on Home.</p>
+                    </div>
+                    <input type="text" id="setting-user-name" class="select-input" placeholder="Optional" autocomplete="off">
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <span class="setting-label">Hotkey</span>
+                      <p class="setting-desc" id="setting-hotkey-desc">Starts and finishes a dictation in any app.</p>
+                    </div>
+                    <div class="toolbar-actions">
+                      <span class="kbd-group" data-hotkey></span>
+                      <button class="btn btn-secondary" id="setting-hotkey-btn" type="button">Set up</button>
+                    </div>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-login" class="setting-label">Start when I log in</label>
+                      <p class="setting-desc">The pill is there as soon as your desktop is.</p>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="setting-login">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <span class="setting-label">Setup guide</span>
+                      <p class="setting-desc">See what SuperFlow still needs, and fix it in a few clicks.</p>
+                    </div>
+                    <button class="btn btn-secondary" id="setting-welcome-btn" type="button">Open</button>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-pill-hub" class="setting-label">Show the pill when the Hub is hidden</label>
+                      <p class="setting-desc">Minimize or close this window, and the pill opens on your screen.</p>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="setting-pill-hub">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- WELCOME: the first start -->
+          <section class="page" id="page-welcome" data-page="welcome">
+            <div class="page-head">
+              <div>
+                <h1 class="page-title-serif">Welcome to SuperFlow</h1>
+                <p class="page-sub">Four steps, and you can dictate in any app. Everything stays on this computer.</p>
+              </div>
+            </div>
+
+            <ol class="welcome-steps">
+              <li class="hairline-card welcome-step" id="welcome-step-model">
+                <div class="welcome-step-head">
+                  <span class="welcome-number">1</span>
+                  <div class="setting-info">
+                    <span class="setting-label">Choose a speech model</span>
+                    <p class="setting-desc">The model turns your voice into text, on this computer. The recommended one suits most computers.</p>
+                  </div>
+                  <span class="badge" data-welcome-state></span>
+                </div>
+                <div class="models-list" id="welcome-model"></div>
+                <button class="btn btn-secondary btn-sm" id="welcome-all-models" type="button">See all models</button>
+              </li>
+
+              <li class="hairline-card welcome-step" id="welcome-step-typing">
+                <div class="welcome-step-head">
+                  <span class="welcome-number">2</span>
+                  <div class="setting-info">
+                    <span class="setting-label">Let SuperFlow write for you</span>
+                    <p class="setting-desc">SuperFlow pastes your words with a virtual keyboard. Your computer asks for your password once. No program can read your real keyboard through this.</p>
+                  </div>
+                  <span class="badge" data-welcome-state></span>
+                </div>
+                <div class="welcome-action">
+                  <button class="btn btn-primary" id="welcome-allow-typing" type="button">Allow</button>
+                  <div class="welcome-advice" id="welcome-typing-advice" hidden></div>
+                </div>
+              </li>
+
+              <li class="hairline-card welcome-step" id="welcome-step-hotkey">
+                <div class="welcome-step-head">
+                  <span class="welcome-number">3</span>
+                  <div class="setting-info">
+                    <span class="setting-label">Set a hotkey</span>
+                    <p class="setting-desc" id="welcome-hotkey-desc">Press it in any app to start a dictation, and again to finish it.</p>
+                  </div>
+                  <span class="badge" data-welcome-state></span>
+                </div>
+                <div class="welcome-action">
+                  <span class="kbd-group" data-hotkey></span>
+                  <button class="btn btn-primary" id="welcome-set-hotkey" type="button">Set hotkey</button>
+                </div>
+              </li>
+
+              <li class="hairline-card welcome-step" id="welcome-step-login">
+                <div class="welcome-step-head">
+                  <span class="welcome-number">4</span>
+                  <div class="setting-info">
+                    <label for="welcome-login" class="setting-label">Start when I log in</label>
+                    <p class="setting-desc">The pill is at the edge of your screen as soon as your desktop is.</p>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="welcome-login">
+                    <span class="slider"></span>
+                  </label>
+                </div>
+              </li>
+            </ol>
+
+            <div class="hairline-card welcome-step" id="welcome-other" hidden>
+              <span class="micro-label">ALSO NEEDED</span>
+              <div id="welcome-other-list"></div>
+            </div>
+
+            <div class="welcome-finish">
+              <p class="setting-desc" id="welcome-finish-note"></p>
+              <button class="btn btn-primary" id="welcome-finish" type="button">Start dictating</button>
+            </div>
+          </section>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <dialog class="ask-dialog" id="ask-dialog" aria-labelledby="ask-question" aria-describedby="ask-detail">
+    <form method="dialog">
+      <h2 class="ask-question" id="ask-question"></h2>
+      <p class="ask-detail" id="ask-detail"></p>
+      <div class="ask-buttons">
+        <button class="btn btn-secondary" value="no" autofocus>Cancel</button>
+        <button class="btn btn-danger" id="ask-yes" value="yes">Delete</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>
