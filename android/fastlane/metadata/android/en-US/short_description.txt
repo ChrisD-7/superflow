@@ -1,0 +1,1 @@
+Offline voice typing keyboard with on-device speech recognition. Zero cloud.

@@ -1,0 +1,8 @@
+SuperFlow is an open-source, offline voice typing keyboard (IME) and optional floating bubble for Android. Every word is recognized locally on your phone using Sherpa-ONNX speech models with zero accounts, zero cloud servers, and zero telemetry.
+
+Features:
+- On-device speech recognition: download compact ONNX models (Moonshine Base EN and more) verified by SHA-256 checksum inside the app.
+- Curved pebble Voice IME: sound-reactive bottom-edge voice glow while listening, sweeping beam while transcribing, and rounded Backspace (with fast hold-to-repeat), Space, and smart Enter keys.
+- Audio stays in memory only: microphone samples are never written to disk and are discarded immediately after transcription.
+- Privacy-respecting keyboard: skips password and incognito fields automatically (`IME_FLAG_NO_PERSONALIZED_LEARNING`), clears history by retention policy, and uses zero trackers.
+- Personal dictionary & text cleanup: custom word list, filler removal, and smart punctuation.

@@ -1,0 +1,5 @@
+- Curved pebble VoiceImeBar with native bottom-edge sound-reactive VoiceGlowOverlay
+- Pill-shaped Backspace (fast accelerating hold-to-repeat), Space, and smart Enter keys
+- Updated Plaster S brand mark across app icon, top bar, and store screenshots
+- Added Privacy Policy link in Settings
+- Release-signed arm64-v8a APK
