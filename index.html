@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SuperFlow — Local voice typing and meeting notes</title>
+  <meta name="description" content="Free, offline voice dictation and meeting notes for Android and Linux. Speech stays on your device.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=4">
+  <link rel="icon" type="image/png" sizes="512x512" href="assets/superflow-icon.png?v=4">
+  <link rel="apple-touch-icon" href="assets/superflow-icon.png?v=4">
+  <link rel="stylesheet" href="font.css">
+  <link rel="stylesheet" href="menu.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="shell header-bar">
+      <nav class="site-nav" data-ts-menu="Menu" aria-label="Primary">
+        <a href="#top" rel="home" class="brand">
+          <img src="assets/superflow-icon.png?v=4" alt="" width="28" height="28" class="brand-icon">
+          <span class="ts-title brand-word">SuperFlow</span>
+        </a>
+        <a href="#download">Download</a>
+        <a href="privacy.html" data-ts-keep>Privacy</a>
+      </nav>
+      <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light mode" aria-pressed="false">Light</button>
+    </div>
+  </header>
+
+  <main id="top">
+
+    <section class="hero shell" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title" class="ts-title hero-title">Voice typing that stays local.</h1>
+        <p class="hero-lead">Free, offline dictation and meeting notes for Android and Linux. No account and no cloud.</p>
+        <div class="hero-actions">
+          <a href="https://github.com/ChrisD-7/superflow/releases/download/v1.0.6-android/superflow-android-arm64.apk" class="ts-button">Download Android APK</a>
+          <a href="#download" class="quiet-link">Install on Linux</a>
+        </div>
+        <p class="hero-meta">Android v1.0.5 &middot; arm64-v8a &middot; 45 MB APK</p>
+      </div>
+
+      <figure class="hero-art">
+        <div class="art-frame art-dark">
+          <img
+            src="assets/hero-scholar.jpg"
+            alt="A scholar in warm chiaroscuro lighting speaking into a phone beside parchment scrolls on a wooden desk"
+            width="1024"
+            height="683"
+            class="art-image"
+            decoding="async"
+            fetchpriority="high"
+          >
+        </div>
+        <div class="art-frame art-light">
+          <img
+            src="assets/hero-light-scholar.jpg"
+            alt="An engraving of a scholar in a sunlit study speaking into a phone at his wooden desk"
+            width="728"
+            height="956"
+            class="art-image"
+            decoding="async"
+          >
+        </div>
+      </figure>
+    </section>
+
+    <section class="shell split-notes" aria-label="What SuperFlow does">
+      <article class="note-block">
+        <h2 class="ts-title section-heading">Dictate in any app</h2>
+        <p class="body-copy">On Android, SuperFlow Voice runs beside Gboard and includes an optional floating bubble for quick voice input. On Linux, a thin edge pill opens when your cursor nears it, or press Super+Alt+F anywhere on your desktop.</p>
+      </article>
+      <article class="note-block">
+        <h2 class="ts-title section-heading">Keep meeting notes local</h2>
+        <p class="body-copy">Record your microphone and system audio together while wearing headphones. Linux meetings transcribe on your computer and can separate speakers locally so you can rename each person afterward.</p>
+      </article>
+    </section>
+
+    <section class="shell statement-band" aria-labelledby="privacy-heading">
+      <h2 id="privacy-heading" class="ts-title statement-title">Your speech stays on your device.</h2>
+      <p class="statement-copy">SuperFlow runs open speech models directly on your phone or computer. The default model, Cohere Transcribe 2 Nano, covers 14 languages in a 490 MB download. You can also add Whisper or search Hugging Face for other models, with every file verified against its published fingerprint before it runs.</p>
+      <p class="statement-note">On Linux, dictation audio is deleted as soon as the text is written. On Android, password fields are skipped and incognito fields are kept out of history.</p>
+    </section>
+
+    <section class="shell download-band" id="download" aria-labelledby="download-heading">
+      <h2 id="download-heading" class="ts-title section-heading">Download SuperFlow</h2>
+
+      <div class="download-grid">
+        <div class="download-item">
+          <h3 class="ts-title item-title">Android</h3>
+          <p class="body-copy">Install the APK, enable SuperFlow Voice in your keyboard settings, and download a speech model inside the app.</p>
+          <div class="item-action">
+            <a href="https://github.com/ChrisD-7/superflow/releases/download/v1.0.6-android/superflow-android-arm64.apk" class="ts-button">Download Android APK</a>
+          </div>
+          <p class="limit-note">Release-signed APK for arm64 phones (v1.0.6). Auto-update via <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> using <code>https://github.com/ChrisD-7/superflow</code>. On Android 13+, allow restricted settings in App Info before turning on the optional floating bubble.</p>
+        </div>
+
+        <div class="download-item">
+          <h3 class="ts-title item-title">Linux</h3>
+          <p class="body-copy">Works on Linux with PipeWire and Python 3.11 or newer, including Ubuntu 24.04 and Pop!_OS 24.04.</p>
+          <div class="command-box">
+            <pre><code id="linux-cmd">git clone https://github.com/ChrisD-7/superflow.git
+cd superflow
+./install.sh
+superflow run</code></pre>
+            <div class="command-bar">
+              <button type="button" class="copy-btn" id="copy-cmd">Copy commands</button>
+              <span class="copy-status" id="copy-status" role="status" aria-live="polite"></span>
+            </div>
+          </div>
+          <p class="limit-note">The installer keeps Python packages inside <code>.venv</code> and asks before running any administrator command.</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="shell site-footer">
+    <span class="footer-brand">SuperFlow</span>
+    <div class="footer-links">
+      <a href="privacy.html">Privacy policy</a>
+      <a href="https://github.com/ChrisD-7/superflow">GitHub</a>
+      <a href="https://github.com/ChrisD-7/superflow/blob/main/LICENSE">MITNC-1.0</a>
+    </div>
+  </footer>
+
+  <script src="menu.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — SuperFlow</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=4">
+  <link rel="icon" type="image/png" sizes="512x512" href="assets/superflow-icon.png?v=4">
+  <link rel="apple-touch-icon" href="assets/superflow-icon.png?v=4">
+  <link rel="stylesheet" href="font.css">
+  <link rel="stylesheet" href="menu.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="shell header-bar">
+      <nav class="site-nav" data-ts-menu="Menu" aria-label="Primary">
+        <a href="index.html" rel="home" class="brand">
+          <img src="assets/superflow-icon.png?v=4" alt="" width="28" height="28" class="brand-icon">
+          <span class="ts-title brand-word">SuperFlow</span>
+        </a>
+        <a href="index.html#download">Download</a>
+        <a href="privacy.html" aria-current="page" data-ts-keep>Privacy</a>
+      </nav>
+      <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light mode" aria-pressed="false">Light</button>
+    </div>
+  </header>
+
+  <main class="shell privacy-page">
+    <h1 class="ts-title">Privacy Policy</h1>
+    <p class="privacy-lead">SuperFlow is an offline voice dictation and meeting notes app for Android and Linux.</p>
+    <p class="privacy-date">Effective December 29, 2026</p>
+
+    <h2>Data collection</h2>
+    <p>SuperFlow does not collect, sell, share, or upload your audio, transcripts, or personal data.</p>
+
+    <h2>Audio processing</h2>
+    <p>Audio is recorded only when you start dictation or a meeting. Transcription runs locally on your device. On Linux, dictation audio is deleted once the text is ready. On Android, password fields are skipped and incognito fields are not saved to history.</p>
+
+    <h2>Model downloads</h2>
+    <p>When you choose to download a speech model, the app connects directly to Hugging Face over HTTPS and checks each file against its published fingerprint before using it.</p>
+
+    <h2>Contact</h2>
+    <p>Questions or reports can be opened at <a href="https://github.com/ChrisD-7/superflow">github.com/ChrisD-7/superflow</a>.</p>
+  </main>
+
+  <footer class="shell site-footer">
+    <span class="footer-brand">SuperFlow</span>
+    <div class="footer-links">
+      <a href="index.html">Home</a>
+      <a href="https://github.com/ChrisD-7/superflow">GitHub</a>
+    </div>
+  </footer>
+
+  <script src="menu.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
