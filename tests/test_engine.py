@@ -525,13 +525,96 @@ def test_everybody_who_watches_is_woken(start):
     assert time.monotonic() - began < 2
 
 
-def test_the_users_hook_changes_what_is_written(start, written):
-    from test_hook import install
+def test_dual_track_meeting_labels_you_and_other(start):
+    engine = start(meeting_system_audio=True)
+    until(lambda: engine.status()["model_state"] == "ready")
+    engine.toggle_meeting()
+    time.sleep(0.35)
+    engine.toggle_meeting()
+    until(lambda: engine.status()["meeting"] == "idle")
+    (meeting,) = meetings.list_meetings()
+    assert "**You:**" in meeting.transcript
+    assert "**Other:**" in meeting.transcript
+    assert meeting.audio.exists()
+    assert meeting.system_audio.exists()
 
-    install("print('[hooked] ' + sys.stdin.read())")
-    engine = start()
-    dictate(engine)
-    until(lambda: is_idle(engine))
-    (row,) = engine.history.rows()
-    assert written == [row["text"]]
-    assert row["text"].startswith("[hooked] ")
+
+def test_mic_only_meeting_omits_speaker_labels(start):
+    engine = start(meeting_system_audio=False)
+    until(lambda: engine.status()["model_state"] == "ready")
+    engine.toggle_meeting()
+    time.sleep(0.35)
+    engine.toggle_meeting()
+    until(lambda: engine.status()["meeting"] == "idle")
+    (meeting,) = meetings.list_meetings()
+    assert meeting.transcript.startswith("[0:00] ")
+    assert "**You:**" not in meeting.transcript
+    assert not meeting.system_audio.exists()
+
+
+def test_rolling_transcription_updates_note_while_recording(start, monkeypatch):
+    monkeypatch.setattr(engine_module, "ROLLING_INTERVAL", 0.1)
+    monkeypatch.setattr(engine_module, "ROLLING_MIN_SECONDS", 0.25)
+    engine = start(meeting_system_audio=True)
+    until(lambda: engine.status()["model_state"] == "ready")
+    engine.toggle_meeting()
+    until(lambda: (found := meetings.list_meetings()) and "**You:**" in found[0].transcript, timeout=5)
+    live_note = meetings.list_meetings()[0]
+    assert live_note.status == meetings.RECORDING
+    engine.toggle_meeting()
+    until(lambda: engine.status()["meeting"] == "idle")
+    finished = meetings.read_meeting(live_note.stem)
+    assert finished.status == ""
+    assert "**You:**" in finished.transcript
+    assert "**Other:**" in finished.transcript
+
+
+def test_closing_during_rolling_meeting_preserves_live_transcript(start, monkeypatch):
+    monkeypatch.setattr(engine_module, "ROLLING_INTERVAL", 0.1)
+    monkeypatch.setattr(engine_module, "ROLLING_MIN_SECONDS", 0.25)
+    engine = start(meeting_system_audio=True)
+    until(lambda: engine.status()["model_state"] == "ready")
+    engine.toggle_meeting()
+    until(lambda: (found := meetings.list_meetings()) and "**You:**" in found[0].transcript, timeout=5)
+    engine.close()
+    saved = meetings.list_meetings()[0]
+    assert saved.status == meetings.WAITING
+    assert "**You:**" in saved.transcript
+
+
+def test_diarized_dual_track_meeting_splits_other_speakers(start, monkeypatch):
+    monkeypatch.setattr(engine_module.diarize, "is_available", lambda: True)
+    monkeypatch.setattr(
+        engine_module.diarize,
+        "diarize",
+        lambda samples: [(0.0, 0.2, "Speaker 1"), (0.2, 0.4, "Speaker 2")],
+    )
+    engine = start(meeting_system_audio=True, meeting_diarize=True)
+    until(lambda: engine.status()["model_state"] == "ready")
+    engine.toggle_meeting()
+    time.sleep(0.45)
+    engine.toggle_meeting()
+    until(lambda: engine.status()["meeting"] == "idle")
+    (meeting,) = meetings.list_meetings()
+    assert "**You:**" in meeting.transcript
+    assert "**Speaker 1:**" in meeting.transcript
+    assert "**Speaker 2:**" in meeting.transcript
+    assert "**Other:**" not in meeting.transcript
+
+
+def test_diarized_mic_only_meeting_labels_speakers(start, monkeypatch):
+    monkeypatch.setattr(engine_module.diarize, "is_available", lambda: True)
+    monkeypatch.setattr(
+        engine_module.diarize,
+        "diarize",
+        lambda samples: [(0.0, 0.2, "Speaker 1"), (0.2, 0.4, "Speaker 2")],
+    )
+    engine = start(meeting_system_audio=False, meeting_diarize=True)
+    until(lambda: engine.status()["model_state"] == "ready")
+    engine.toggle_meeting()
+    time.sleep(0.45)
+    engine.toggle_meeting()
+    until(lambda: engine.status()["meeting"] == "idle")
+    (meeting,) = meetings.list_meetings()
+    assert "**Speaker 1:**" in meeting.transcript
+    assert "**Speaker 2:**" in meeting.transcript

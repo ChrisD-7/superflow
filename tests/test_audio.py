@@ -164,3 +164,26 @@ def test_cutting_works_without_any_pause(seconds):
     assert sum(end - start for start, end in pieces) == samples.size
     assert max(end - start for start, end in pieces) <= 30 * RATE
     assert min(end - start for start, end in pieces) > 0
+
+
+def test_recorder_capture_sink_adds_pipewire_property(tmp_path):
+    cmd = Recorder(tmp_path / "sys.wav", capture_sink=True).command()
+    assert "-P" in cmd
+    assert "stream.capture.sink=true" in cmd
+
+
+def test_read_audio_slice_reads_growing_wav_incrementally(tmp_path):
+    frames1 = (tone(0.5) * 32767).astype("<i2").tobytes()
+    path = write_wav(tmp_path / "grow.wav", frames1)
+    chunk1, cursor1 = audio.read_audio_slice(path, 0)
+    assert cursor1 == int(0.5 * RATE)
+    assert chunk1.size == int(0.5 * RATE)
+    empty, cursor_same = audio.read_audio_slice(path, cursor1)
+    assert empty.size == 0
+    assert cursor_same == cursor1
+    frames2 = (tone(0.25) * 32767).astype("<i2").tobytes()
+    with path.open("ab") as file:
+        file.write(frames2)
+    chunk2, cursor2 = audio.read_audio_slice(path, cursor1)
+    assert chunk2.size == int(0.25 * RATE)
+    assert cursor2 == int(0.75 * RATE)

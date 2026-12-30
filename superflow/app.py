@@ -11,8 +11,6 @@ import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import settings
-from .checks import can_type
 from .control import Answer, ControlServer, ask, only_one_app
 from .engine import Engine
 from .hub_api import HubError, HubServer, open_hub
@@ -62,7 +60,9 @@ class App:
                 "meeting": lambda _: engine.toggle_meeting(),
                 "file": lambda request: engine.transcribe_file(Path(str(request.get("path")))),
                 "pin": lambda _: engine.toggle_pin(),
-                "move": lambda request: engine.move_pill(int(request["screen"]), request.get("height")),
+                "move": lambda request: engine.move_pill(
+                    int(request["screen"]), request.get("height"), request.get("x")
+                ),
                 "settings_changed": lambda _: engine.reload_settings(),
                 "hotkey_changed": lambda _: engine.look_up_hotkey(),
                 "hub": self._open_hub,
@@ -99,14 +99,11 @@ class App:
         self._close()
 
     def _help_new_user(self) -> None:
-        """Open the welcome page until SuperFlow can work, or the models if there is none. Nothing works without one."""
+        """Open the page with the models if there is none yet, because nothing works without one."""
         seen = -1
         while self.engine.status()["model_state"] == "loading" and not self.engine.closed:
             seen = self.engine.wait_for_change(seen, 5)
-        missing = self.engine.status()["model_state"] == "missing"
-        if not settings.load()["welcome_done"] and (missing or not can_type()):
-            self.show_hub("welcome")
-        elif missing:
+        if self.engine.status()["model_state"] == "missing":
             self.show_hub("models")
 
     def _close(self) -> None:

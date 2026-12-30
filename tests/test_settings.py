@@ -104,3 +104,28 @@ def test_words_added_by_several_programs_at_once_all_survive():
     assert all(worker.exitcode == 0 for worker in workers)
     assert len(settings.load()["replacements"]) == 80
     assert spare_copies() == []
+
+
+def test_edge_x_defaults_to_none_and_saves_coordinates():
+    assert settings.load()["edge_x"] is None
+    settings.update({"edge_monitor": 2, "edge_x": 1200, "edge_y": 400})
+    saved = settings.load()
+    assert (saved["edge_monitor"], saved["edge_x"], saved["edge_y"]) == (2, 1200, 400)
+    settings.update({"edge_x": None})
+    assert settings.load()["edge_x"] is None
+
+
+def test_meeting_system_audio_defaults_to_true_and_validates_bool():
+    assert settings.load()["meeting_system_audio"] is True
+    settings.update({"meeting_system_audio": False})
+    assert settings.load()["meeting_system_audio"] is False
+    with pytest.raises(settings.SettingsError, match="meeting_system_audio"):
+        settings.update({"meeting_system_audio": "yes"})
+
+
+def test_meeting_diarize_defaults_false_and_validates_bool():
+    assert settings.load()["meeting_diarize"] is False
+    settings.update({"meeting_diarize": True})
+    assert settings.load()["meeting_diarize"] is True
+    with pytest.raises(settings.SettingsError, match="meeting_diarize"):
+        settings.update({"meeting_diarize": "yes"})

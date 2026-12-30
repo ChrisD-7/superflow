@@ -14,6 +14,7 @@ import hmac
 import json
 import logging
 import mimetypes
+import os
 import re
 import secrets
 import shutil
@@ -28,7 +29,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import checks, desktop, installer, meetings, notes, settings
+from . import desktop, meetings, notes, settings
 from .audio import microphones
 from .engine import Engine
 from .errors import UserError
@@ -103,9 +104,8 @@ class HubServer(ThreadingHTTPServer):
         why it holds a code that is worthless after its first use, and not the
         real secret.
         """
-        code, now = secrets.token_urlsafe(32), time.monotonic()
-        self._links = {old: until for old, until in self._links.items() if until > now}  # Forget unused old ones.
-        self._links[code] = now + LINK_SECONDS
+        code = secrets.token_urlsafe(32)
+        self._links[code] = time.monotonic() + LINK_SECONDS
         return f"http://127.0.0.1:{self.port}/open?code={code}&page={page}"
 
     def use_link(self, code: str) -> bool:
@@ -298,16 +298,6 @@ class HubHandler(BaseHTTPRequestHandler):
             self.send_header(name, value)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.end_headers()
-        page = _page_name(self.query.get("page"))
-        if page:
-            self.engine.hub_page(page, self.query.get("visible") != "0")
-        try:
-            self._send_changes()
-        finally:
-            if page:
-                self.engine.hub_page(page, None)
-
-    def _send_changes(self) -> None:
         seen, sent, sent_at, running = -1, None, 0.0, True
         while running:
             seen = self.engine.wait_for_change(seen, SIGN_OF_LIFE)
@@ -347,48 +337,13 @@ def _action(hub: HubHandler) -> Any:
         "paste": engine.paste,
         "meeting": engine.toggle_meeting,
         "pin": engine.toggle_pin,
+        "reveal_pill": engine.reveal_pill,
     }
     name = hub.text(hub.body(), "action")
     if name not in actions:
         raise HubError(HTTPStatus.BAD_REQUEST, f"Unknown action: {name}")
     actions[name]()
     return {"ok": True}
-
-
-def _page_name(value: Any) -> str:
-    """Return a Hub page's own name for itself, or "" if it is not a usable one."""
-    return value if isinstance(value, str) and re.fullmatch(r"[\w-]{1,64}", value) else ""
-
-
-@route("POST", "/api/hub-visibility")
-def _hub_visibility(hub: HubHandler) -> Any:
-    content = hub.body()
-    page = _page_name(content.get("page"))
-    if not page or not isinstance(content.get("visible"), bool):
-        raise HubError(HTTPStatus.BAD_REQUEST, "'page' and 'visible' are needed.")
-    hub.engine.hub_page(page, content["visible"])
-    return {"ok": True}
-
-
-# ---- the welcome page ----
-@route("GET", "/api/setup")
-def _setup(hub: HubHandler) -> Any:
-    found = checks.check_everything()
-    return {
-        "checks": [
-            {"name": c.name, "fine": c.fine, "detail": c.detail, "needed": c.needed, "advice": c.advice()}
-            for c in found
-        ],
-        "can_type": checks.can_type(),
-        "can_ask_for_password": bool(shutil.which("pkexec")),
-        "done": settings.load()["welcome_done"],
-    }
-
-
-@route("POST", "/api/setup/typing")
-def _allow_typing(hub: HubHandler) -> Any:
-    installer.allow_typing()
-    return _setup(hub)
 
 
 # ---- the desktop ----
@@ -410,6 +365,8 @@ def _change_desktop(hub: HubHandler) -> Any:
         desktop.set_hotkey()
     elif wanted.get("hotkey") is False:
         desktop.remove_hotkey()
+    elif isinstance(wanted.get("hotkey_keys"), str) and wanted["hotkey_keys"].strip():
+        desktop.set_hotkey(wanted["hotkey_keys"].strip())
     if isinstance(wanted.get("starts_at_login"), bool):
         desktop.start_at_login(wanted["starts_at_login"])
     return _desktop(hub)
@@ -527,7 +484,33 @@ def _meeting(hub: HubHandler) -> meetings.Meeting:
 @route("GET", "/api/meetings/([^/]+)")
 def _read_meeting(hub: HubHandler) -> Any:
     meeting = _meeting(hub)
-    return {**meeting.summary(), "transcript": meeting.transcript, "markdown": meeting.markdown()}
+    return {
+        **meeting.summary(),
+        "transcript": meeting.transcript,
+        "markdown": meeting.markdown(),
+        "speakers": meetings.speakers_in(meeting.transcript),
+    }
+
+
+@route("POST", "/api/meetings/([^/]+)/rename-speaker")
+def _rename_meeting_speaker(hub: HubHandler) -> Any:
+    content = hub.body()
+    old_name = hub.text(content, "from")
+    new_name = hub.text(content, "to")
+    stem = _meeting(hub).stem
+    updated = meetings.rename_speaker(stem, old_name, new_name)
+    if updated is None:
+        raise HubError(HTTPStatus.BAD_REQUEST, "Could not rename speaker. Avoid colons, asterisks, or empty names.")
+    hub.engine.saved_things_changed("meetings")
+    return {
+        "ok": True,
+        "meeting": {
+            **updated.summary(),
+            "transcript": updated.transcript,
+            "markdown": updated.markdown(),
+            "speakers": meetings.speakers_in(updated.transcript),
+        },
+    }
 
 
 @route("GET", "/api/meetings/([^/]+)/audio")
@@ -670,6 +653,8 @@ def open_hub(server: HubServer, page: str = "") -> None:
     if browser := desktop.app_browser():
         profile = private_folder(data_dir() / "chrome-hub")
         command = [browser, f"--app={link}", "--class=SuperFlowHub", "--window-size=1220,780"]
+        if os.environ.get("DISPLAY"):
+            command.append("--ozone-platform=x11")
         command += ["--no-first-run", "--no-default-browser-check", f"--user-data-dir={profile}"]
     elif opener := shutil.which("xdg-open"):
         command = [opener, link]

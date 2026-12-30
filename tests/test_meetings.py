@@ -71,6 +71,21 @@ def test_a_lost_recording_is_reported_once_and_not_tried_for_ever():
 
 def test_deleting_removes_the_note_and_the_sound():
     meeting = waiting_meeting()
+    shutil.copy(SAMPLE, meeting.system_audio)
     assert meetings.delete_meeting(meeting.stem)
     assert not meeting.note.exists()
     assert not meeting.audio.exists()
+    assert not meeting.system_audio.exists()
+
+
+def test_speakers_in_and_rename_speaker():
+    transcript = "[0:00] **You:** Hi team.\n\n[0:05] **Speaker 1:** Hello!\n\n[0:12] **Speaker 1:** Let's start."
+    meeting = meetings.new_meeting().save(status="", transcript=transcript)
+    assert meetings.speakers_in(meeting.transcript) == ["You", "Speaker 1"]
+    renamed = meetings.rename_speaker(meeting.stem, "Speaker 1", "Alex")
+    assert renamed is not None
+    assert meetings.speakers_in(renamed.transcript) == ["You", "Alex"]
+    assert "**Alex:** Hello!" in renamed.transcript
+    assert "**Alex:** Let's start." in renamed.transcript
+    assert "**You:** Hi team." in renamed.transcript
+    assert meetings.rename_speaker(meeting.stem, "You", "Bad:Name") is None

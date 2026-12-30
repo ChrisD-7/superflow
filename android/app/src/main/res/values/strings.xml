@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">SuperFlow</string>
+    <string name="ime_name">SuperFlow Voice</string>
+    <string name="ime_subtype_voice">Voice Dictation</string>
+    <string name="bubble_channel_name">SuperFlow Floating Bubble</string>
+    <string name="bubble_channel_desc">Keeps the quick dictation bubble active while SuperFlow is minimized.</string>
+    <string name="bubble_notif_title">SuperFlow Voice is ready</string>
+    <string name="bubble_notif_text">Tap the floating bubble to dictate anywhere.</string>
+</resources>

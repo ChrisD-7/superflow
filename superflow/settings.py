@@ -112,11 +112,12 @@ SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     "theme": ("light", _one_of(*THEMES)),
     "user_name": ("", _text),
     "input_source": ("", _text),
+    "meeting_system_audio": (True, _yes_or_no),
+    "meeting_diarize": (False, _yes_or_no),
     "edge_monitor": (1, _number),
+    "edge_x": (None, _number_or_nothing),
     "edge_y": (None, _number_or_nothing),
     "pinned": (False, _yes_or_no),
-    "pill_when_hub_hides": (True, _yes_or_no),  # Open the pill when the Hub is minimized or closed.
-    "welcome_done": (False, _yes_or_no),  # Whether the user has finished the welcome page.
 }
 
 

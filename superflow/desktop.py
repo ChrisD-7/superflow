@@ -31,8 +31,6 @@ class DesktopError(UserError):
 
 def program() -> Path:
     """Return the program that starts SuperFlow, with its full path."""
-    if bundled := os.environ.get("SUPERFLOW_PROGRAM"):  # Set by the downloaded app's own starter.
-        return Path(bundled)
     in_folder = Path(__file__).resolve().parents[1] / "bin" / "superflow"
     installed = Path(sys.executable).with_name("superflow")
     return in_folder if in_folder.exists() else installed

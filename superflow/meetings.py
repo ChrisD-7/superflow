@@ -20,6 +20,7 @@ WAITING = "waiting for transcription"
 
 _STEM = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _STARTED = re.compile(r"meeting-(\d{8}-\d{6})")
+_SPEAKER = re.compile(r"^\[\d+:\d{2}(?::\d{2})?\] \*\*([^*:\n]+):\*\*", re.MULTILINE)
 _EMPTY = "(No speech recognized)"
 
 
@@ -46,6 +47,11 @@ class Meeting:
     def audio(self) -> Path:
         """Return the recording, which may no longer exist."""
         return meetings_dir() / f"{self.stem}.wav"
+
+    @property
+    def system_audio(self) -> Path:
+        """Return the system-audio loopback recording, if captured."""
+        return meetings_dir() / f"{self.stem}.system.wav"
 
     def markdown(self) -> str:
         """Return the note as text."""
@@ -142,7 +148,7 @@ def unfinished_meetings(except_for: str = "") -> list[Meeting]:
     for meeting in reversed(list_meetings()):
         if meeting.stem == except_for:
             continue
-        if meeting.status and meeting.audio.exists():
+        if meeting.status and (meeting.audio.exists() or meeting.system_audio.exists()):
             found.append(meeting.save(status=WAITING))
         elif meeting.status:
             meeting.save(status="", problem="The recording is missing.")
@@ -155,5 +161,30 @@ def delete_meeting(stem: str) -> bool:
     if meeting is None:
         return False
     meeting.audio.unlink(missing_ok=True)
+    meeting.system_audio.unlink(missing_ok=True)
     meeting.note.unlink()
     return True
+
+
+def speakers_in(transcript: str) -> list[str]:
+    """Return unique speaker names found in a transcript, in order of first appearance."""
+    seen: list[str] = []
+    for name in _SPEAKER.findall(transcript):
+        if name not in seen:
+            seen.append(name)
+    return seen
+
+
+def rename_speaker(stem: str, old_name: str, new_name: str) -> Meeting | None:
+    """Rename a speaker label across a meeting's transcript. Return None if invalid or missing."""
+    old = old_name.strip()
+    new = new_name.strip()
+    if not old or not new or "*" in new or "\n" in new or "\r" in new or ":" in new:
+        return None
+    meeting = read_meeting(stem)
+    if meeting is None:
+        return None
+    updated = meeting.transcript.replace(f"] **{old}:** ", f"] **{new}:** ")
+    if updated == meeting.transcript:
+        return meeting
+    return meeting.save(transcript=updated)

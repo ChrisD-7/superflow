@@ -58,7 +58,7 @@ def test_the_app_starts_answers_and_ends(pills, monkeypatch):
         until(pills.started)
         assert pills.started() == ["False"]  # Our own packages do not fit the system's Python.
         until(lambda: app.open_hub.called)
-        app.open_hub.assert_called_once_with(mock.ANY, "welcome")  # A new user is shown the way.
+        app.open_hub.assert_called_once_with(mock.ANY, "models")  # A new user needs a model first.
         assert ask("status")["model_state"] == "missing"
         assert app.run() == 0  # A second start only shows the Hub of the first.
         until(lambda: app.open_hub.call_args.args[1] == "")

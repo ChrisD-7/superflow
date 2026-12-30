@@ -12,6 +12,7 @@ or to stay in front.
 from __future__ import annotations
 
 import ctypes
+import math
 import os
 import sys
 import threading
@@ -33,7 +34,6 @@ from .pill_drawing import BARS, Picture, draw
 from .pill_view import HEIGHT, WIDTH, Notices, Status
 
 COLLAPSE_AFTER = 450  # Milliseconds after the mouse has left.
-OPEN_FOR = 4000  # Milliseconds that the pill stays open after it opened by itself, if the mouse does not come.
 CLOSE_MENU_AFTER = 1200  # The same for the menu. The desktop does not tell the pill about clicks elsewhere.
 FRAME = 50  # Milliseconds between two pictures while the bars move by themselves.
 DRAG_FROM = 6  # Pixels. A shorter move is a click with a shaky hand.
@@ -120,24 +120,6 @@ class _FreeWindow:
         self._x11.XMapRaised(self._display, self._window)
         self._x11.XFlush(self._display)
 
-    def pointer(self) -> tuple[int, int] | None:
-        """Return where the mouse is, in real pixels of the whole desktop, or None."""
-        x, y, other = ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
-        root, child, mask = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_uint()
-        self._x11.XDefaultRootWindow.restype = ctypes.c_ulong
-        found = self._x11.XQueryPointer(
-            self._display,
-            ctypes.c_ulong(self._x11.XDefaultRootWindow(self._display)),
-            ctypes.byref(root),
-            ctypes.byref(child),
-            ctypes.byref(x),
-            ctypes.byref(y),
-            ctypes.byref(other),
-            ctypes.byref(other),
-            ctypes.byref(mask),
-        )
-        return (x.value, y.value) if found else None
-
     def raise_window(self) -> None:
         """Bring the pill to the front."""
         self._x11.XRaiseWindow(self._display, self._window)
@@ -176,6 +158,7 @@ class PillApp(Gtk.Application):
         self._window: Gtk.Window | None = None
         self._area: _Canvas | None = None
         self._free: _FreeWindow | None = None
+        self._x = 0  # Real pixels.
         self._y = 0  # Real pixels.
         self._mapped = False
         self._dragging = False
@@ -210,9 +193,8 @@ class PillApp(Gtk.Application):
         if self._mapped or self._free is None:
             return
         self._mapped = True
-        x, y = self._target_xy()
-        self._y = y
-        self._free.remap(x, y)
+        self._x, self._y = self._target_xy()
+        self._free.remap(self._x, self._y)
         self._limit_mouse()
         GLib.timeout_add(150, self._raise_after_map)
 
@@ -222,16 +204,21 @@ class PillApp(Gtk.Application):
         return False
 
     def _target_xy(self) -> tuple[int, int]:
-        height = self._picture.status["edge_y"]
+        x_saved = self._picture.status.get("edge_x")
+        y_saved = self._picture.status["edge_y"]
+        if x_saved is not None:
+            min_x, max_x, top, bottom = self._virtual_bounds()
+            y = max(top, min(bottom, (top + bottom) // 2 if y_saved is None else y_saved))
+            return max(min_x, min(max_x, x_saved)), y
         x, top, bottom = self._limits()
-        return x, max(top, min(bottom, (top + bottom) // 2 if height is None else height))
+        return x, max(top, min(bottom, (top + bottom) // 2 if y_saved is None else y_saved))
 
     def _place(self) -> None:
-        """Put the pill at the right edge of its screen."""
+        """Put the pill at its saved (x, y) or the right edge of its screen."""
         if self._free is None or self._dragging:
             return
-        x, self._y = self._target_xy()
-        self._free.move(x, self._y)
+        self._x, self._y = self._target_xy()
+        self._free.move(self._x, self._y)
 
     def _limits(self) -> tuple[int, int, int]:
         """Return the pill's x, its lowest y and its highest y, in real pixels."""
@@ -242,6 +229,27 @@ class PillApp(Gtk.Application):
         top = (place.y + MARGIN) * scale
         bottom = (place.y + place.height - HEIGHT - MARGIN) * scale
         return (place.x + place.width - WIDTH) * scale, top, max(top, bottom)
+
+    def _virtual_bounds(self) -> tuple[int, int, int, int]:
+        """Return (min_x, max_x, min_y, max_y) in real pixels across all connected monitors."""
+        scale = self._window.get_scale_factor()
+        boxes = [s.get_geometry() for s in self._screens()]
+        min_x = min(b.x for b in boxes) * scale
+        max_x = max(b.x + b.width for b in boxes) * scale - WIDTH * scale
+        min_y = (min(b.y for b in boxes) + MARGIN) * scale
+        max_y = (max(b.y + b.height for b in boxes) - HEIGHT - MARGIN) * scale
+        return min_x, max(min_x, max_x), min_y, max(min_y, max_y)
+
+    def _screen_for(self, x: int, y: int) -> int:
+        """Return the 1-based monitor index containing the pill's visible center."""
+        scale = self._window.get_scale_factor()
+        cx = x + (WIDTH - 24) * scale
+        cy = y + (HEIGHT // 2) * scale
+        for idx, screen in enumerate(self._screens(), 1):
+            b = screen.get_geometry()
+            if b.x * scale <= cx < (b.x + b.width) * scale and b.y * scale <= cy < (b.y + b.height) * scale:
+                return idx
+        return max(1, min(len(self._screens()), self._picture.status["edge_monitor"]))
 
     @staticmethod
     def _screens() -> list[Gdk.Monitor]:
@@ -270,32 +278,19 @@ class PillApp(Gtk.Application):
         self._turn_notices()
         if status["state"] in ("transcribing", "writing"):
             self._every("move", FRAME, self._move_bars)
-        if any(status[name] != before[name] for name in ("edge_y", "edge_monitor")):
+        if any(status.get(name) != before.get(name) for name in ("edge_x", "edge_y", "edge_monitor")):
             self._place()
+        if status.get("reveal_pill", 0) != before.get("reveal_pill", 0):
+            if self._free:
+                self._free.raise_window()
+            if status["state"] == "idle":
+                self._picture.hovered = True
+                self._forget_timer("collapse")
+                self._every("collapse", 4000, self._collapse)
         if status["state"] != "idle" and self._free:
             self._free.raise_window()
-        if view.is_called(before, status):
-            self._open_by_itself()
         self._redraw()
         return GLib.SOURCE_REMOVE
-
-    def _open_by_itself(self) -> None:
-        """Come to the screen with the mouse, open, and stay open for a moment."""
-        if self._free is None or self._dragging:
-            return
-        if not self._picture.status["pinned"] and (mouse := self._free.pointer()):
-            scale = self._window.get_scale_factor()
-            places = [screen.get_geometry() for screen in self._screens()]
-            sizes = [(p.x * scale, p.y * scale, p.width * scale, p.height * scale) for p in places]
-            screen = view.screen_under(*mouse, sizes)
-            if screen and screen != self._picture.status["edge_monitor"]:
-                self._picture.status |= {"edge_monitor": screen, "edge_y": None}  # So it does not jump back meanwhile.
-                self._place()
-                self._send("move", screen=screen, height=None)
-        self._picture.hovered, self._picture.zone = True, ""
-        self._free.raise_window()
-        self._forget_timer("collapse")
-        self._every("collapse", OPEN_FOR, self._collapse)
 
     def _move_bars(self) -> bool:
         if self._picture.status["state"] not in ("transcribing", "writing"):
@@ -391,19 +386,21 @@ class PillApp(Gtk.Application):
     def _on_drag(self, _gesture, across: float, down: float) -> None:
         if self._picture.status["pinned"]:
             return
-        if not self._dragging and (abs(down) < DRAG_FROM or abs(down) < abs(across)):
+        if not self._dragging and math.hypot(across, down) < DRAG_FROM:
             return
         self._dragging = True
-        x, top, bottom = self._limits()
-        # The window follows the mouse, so `down` is what is still missing, and not the whole way.
-        self._y = max(top, min(bottom, self._y + round(down * self._window.get_scale_factor())))
-        self._free.move(x, self._y)
+        scale = self._window.get_scale_factor()
+        min_x, max_x, min_y, max_y = self._virtual_bounds()
+        # The window moves with the pointer, so (across, down) is the remaining delta.
+        self._x = max(min_x, min(max_x, self._x + round(across * scale)))
+        self._y = max(min_y, min(max_y, self._y + round(down * scale)))
+        self._free.move(self._x, self._y)
 
     def _on_drag_end(self, _gesture, _across: float, _down: float) -> None:
         if self._dragging:
-            screen = max(1, min(len(self._screens()), self._picture.status["edge_monitor"]))
-            self._picture.status |= {"edge_y": self._y, "edge_monitor": screen}  # So it does not jump back meanwhile.
-            self._send("move", screen=screen, height=self._y)
+            screen = self._screen_for(self._x, self._y)
+            self._picture.status |= {"edge_x": self._x, "edge_y": self._y, "edge_monitor": screen}
+            self._send("move", screen=screen, height=self._y, x=self._x)
             # The click arrives after this, and must still know that it was a drag.
             GLib.idle_add(self._end_drag)
 

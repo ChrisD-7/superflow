@@ -24,7 +24,6 @@ from .speech.lock import file_lock_version
 SYSTEM_PYTHON = "/usr/bin/python3"  # GTK belongs to the system's Python, and not to ours.
 KEYBOARD_RULE = Path(__file__).with_name("60-superflow.rules")
 _RULE_IN_PLACE = Path("/etc/udev/rules.d/60-superflow.rules")
-PACKAGED_RULE = Path("/usr/lib/udev/rules.d/60-superflow.rules")  # Installed by the .deb package.
 _OLD_RULE = Path("/etc/udev/rules.d/99-uinput.rules")
 PRIVATE_KEYBOARD = "Private keyboard"
 _MAKERS = {"0x10de": "NVIDIA", "0x1002": "AMD"}
@@ -100,7 +99,7 @@ def _pill() -> Check:
 
 
 def _keyboard() -> Check:
-    if can_type():
+    if os.access(insert.KEYBOARD_DEVICE, os.W_OK):
         return Check("Writing text", True, "allowed")
     commands = _allow_keyboard()
     if not Path(insert.KEYBOARD_DEVICE).exists():
@@ -108,18 +107,10 @@ def _keyboard() -> Check:
     return Check("Writing text", False, "SuperFlow may not press keys for you yet.", commands=tuple(commands))
 
 
-def can_type() -> bool:
-    """Return whether SuperFlow may create its virtual keyboard."""
-    return os.access(insert.KEYBOARD_DEVICE, os.W_OK)
-
-
 def _allow_keyboard() -> list[tuple[str, ...]]:
     """Return the commands that let the person at the computer use a virtual keyboard, and nothing more."""
-    install = (
-        [] if PACKAGED_RULE.exists() else [("sudo", "install", "-m", "644", str(KEYBOARD_RULE), str(_RULE_IN_PLACE))]
-    )
     return [
-        *install,
+        ("sudo", "install", "-m", "644", str(KEYBOARD_RULE), str(_RULE_IN_PLACE)),
         ("sudo", "udevadm", "control", "--reload-rules"),
         ("sudo", "udevadm", "trigger", "--name-match=uinput"),
     ]
@@ -191,7 +182,7 @@ def _private_keys() -> Check:
     if not reads_keys and not _OLD_RULE.exists():
         return Check(PRIVATE_KEYBOARD, True, "other programs may not read the keyboard device", needed=False)
     # Without the new rule, SuperFlow could not write any more after this.
-    commands = [] if _RULE_IN_PLACE.exists() or PACKAGED_RULE.exists() else _allow_keyboard()
+    commands = [] if _RULE_IN_PLACE.exists() else _allow_keyboard()
     if reads_keys:
         commands.append(("sudo", "gpasswd", "-d", user, "input"))
     if _OLD_RULE.exists():

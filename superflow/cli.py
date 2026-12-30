@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import shlex
 import shutil
 import sys
@@ -239,13 +238,7 @@ def cmd_uninstall(_args) -> int:
     print("SuperFlow is no longer in your app menu, has no hotkey, and does not start at login.")
     print("Your words, your settings and the models are still here. To delete them, remove these folders:")
     print(f"  {data_dir()}\n  {config_file().parent}")
-    program = os.environ.get("SUPERFLOW_PROGRAM", "")  # Set by the downloaded app.
-    if program.startswith("/opt/"):
-        print("To remove the program itself, and its permission to use a virtual keyboard: sudo apt remove superflow")
-    else:
-        print("To allow no virtual keyboard any more: sudo rm /etc/udev/rules.d/60-superflow.rules")
-        if program:
-            print(f"To remove the program itself: rm -r {Path(program).parents[1]} ~/.local/bin/superflow")
+    print("To allow no virtual keyboard any more: sudo rm /etc/udev/rules.d/60-superflow.rules")
     return 0
 
 

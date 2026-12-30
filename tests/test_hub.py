@@ -161,7 +161,7 @@ def test_bad_requests_get_a_clear_answer(hub):
 
 def test_an_unexpected_error_shows_no_details(hub, monkeypatch):
     def fail(*_):
-        raise RuntimeError("/home/someone/private")
+        raise RuntimeError("/home/chris/private")
 
     monkeypatch.setattr(hub_api.settings, "load", fail)
     answer = hub("GET", "/api/config")
@@ -192,10 +192,20 @@ def test_buttons_reach_the_engine(hub, engine):
         ("cancel", "cancel"),
         ("meeting", "toggle_meeting"),
         ("retry", "retry"),
+        ("reveal_pill", "reveal_pill"),
     ]:
         with mock.patch.object(engine, method) as called:
             assert hub("POST", "/api/action", {"action": action}).json == {"ok": True}
         called.assert_called_once_with()
+
+
+def test_custom_hotkey_can_be_set(hub, monkeypatch):
+    seen = []
+    monkeypatch.setattr(hub_api.desktop, "can_set_hotkey", lambda: True)
+    monkeypatch.setattr(hub_api.desktop, "set_hotkey", lambda keys=None: seen.append(keys) or (keys or "Super+Alt+F"))
+    res = hub("POST", "/api/desktop", {"hotkey_keys": "Ctrl+Alt+D"})
+    assert res.status == 200
+    assert seen == ["Ctrl+Alt+D"]
 
 
 def test_the_page_hears_about_every_change(server, hub, engine, monkeypatch):
@@ -348,112 +358,16 @@ def test_meetings_and_their_sound(hub, engine):
     assert not meeting.audio.exists()
 
 
-# ---- the pill opens when the Hub is hidden ----
-@pytest.fixture
-def quick_pill(monkeypatch):
-    from superflow import engine as engine_module
-
-    monkeypatch.setattr(engine_module, "HUB_GONE_AFTER", 0.05)
-
-
-def test_minimizing_the_last_visible_hub_calls_the_pill(hub, engine, quick_pill):
-    assert hub("POST", "/api/hub-visibility", {"page": "one", "visible": True}).json == {"ok": True}
-    assert engine.status()["hub_visible"] is True
-    hub("POST", "/api/hub-visibility", {"page": "two", "visible": True})
-    hub("POST", "/api/hub-visibility", {"page": "one", "visible": False})
-    time.sleep(0.2)
-    assert engine.status()["pill_calls"] == 0  # Another Hub window is still in front of the user.
-    hub("POST", "/api/hub-visibility", {"page": "two", "visible": False})
-    until(lambda: engine.status()["pill_calls"] == 1)
-    assert engine.status()["hub_visible"] is False
-
-
-def test_a_hub_that_comes_back_at_once_does_not_call_the_pill(engine, quick_pill, monkeypatch):
-    from superflow import engine as engine_module
-
-    monkeypatch.setattr(engine_module, "HUB_GONE_AFTER", 0.3)
-    engine.hub_page("old", True)
-    engine.hub_page("old", None)  # The page reloads ...
-    engine.hub_page("new", True)  # ... and is back.
-    time.sleep(0.5)
-    assert engine.status()["pill_calls"] == 0
-
-
-def test_the_pill_stays_closed_if_the_user_said_so(hub, engine, quick_pill):
-    hub("POST", "/api/config", {"pill_when_hub_hides": False})
-    engine.hub_page("one", True)
-    engine.hub_page("one", False)
-    time.sleep(0.2)
-    assert engine.status()["pill_calls"] == 0
-
-
-def test_a_hub_that_was_never_visible_does_not_call_the_pill(engine, quick_pill):
-    engine.hub_page("one", False)
-    engine.hub_page("one", None)
-    time.sleep(0.2)
-    assert engine.status()["pill_calls"] == 0
-
-
-def test_hub_visibility_needs_a_good_name_and_a_yes_or_no(hub):
-    for body in ({"page": "one"}, {"page": "", "visible": True}, {"page": "a/b", "visible": True}, {"visible": True}):
-        assert hub("POST", "/api/hub-visibility", body).status == 400
-    assert hub("POST", "/api/hub-visibility", {"page": "x" * 65, "visible": True}).status == 400
-
-
-def test_the_number_of_followed_pages_has_a_limit(engine):
-    for number in range(100):
-        engine.hub_page(f"page{number}", False)
-    assert len(engine._hub_pages) == 32
-
-
-def test_closing_the_hub_window_calls_the_pill(server, engine, quick_pill, monkeypatch):
-    monkeypatch.setattr(hub_api, "SIGN_OF_LIFE", 0.1)
-    cookie = ask(server, "GET", server.new_link().split(str(server.port), 1)[1]).header("Set-Cookie").split(";")[0]
-    connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
-    connection.request("GET", "/api/events?page=window1&visible=1", headers={"Cookie": cookie})
-    answer = connection.getresponse()
-    while not answer.readline().startswith(b"data: "):
-        pass
-    assert engine.status()["hub_visible"] is True
-    answer.close()  # The window is closed. The server notices at its next message.
-    connection.close()
-    until(lambda: engine.status()["pill_calls"] == 1)
-    assert engine.status()["hub_visible"] is False
-
-
-# ---- the welcome page ----
-def test_the_welcome_page_lists_what_is_missing(hub, monkeypatch):
-    found = [
-        hub_api.checks.Check("Writing text", False, "Not yet.", commands=(("sudo", "true"),)),
-        hub_api.checks.Check("Recording", True, "pw-record"),
-    ]
-    monkeypatch.setattr(hub_api.checks, "check_everything", lambda: found)
-    monkeypatch.setattr(hub_api.checks, "can_type", lambda: False)
-    answer = hub("GET", "/api/setup").json
-    assert answer["checks"][0] == {
-        "name": "Writing text",
-        "fine": False,
-        "detail": "Not yet.",
-        "needed": True,
-        "advice": ["sudo true"],
-    }
-    assert answer["can_type"] is False
-    assert answer["done"] is False
-    hub("POST", "/api/config", {"welcome_done": True})
-    assert hub("GET", "/api/setup").json["done"] is True
-
-
-def test_the_welcome_page_can_allow_typing(hub, monkeypatch):
-    monkeypatch.setattr(hub_api.checks, "check_everything", lambda: [])
-    calls = []
-    monkeypatch.setattr(hub_api.installer, "allow_typing", lambda: calls.append(1))
-    assert hub("POST", "/api/setup/typing", {}).status == 200
-    assert calls == [1]
-
-    def refused():
-        raise hub_api.installer.UserError("SuperFlow was not allowed to type for you.")
-
-    monkeypatch.setattr(hub_api.installer, "allow_typing", refused)
-    answer = hub("POST", "/api/setup/typing", {})
-    assert answer.status == 409
-    assert answer.json["error"] == "SuperFlow was not allowed to type for you."
+def test_rename_meeting_speaker(hub):
+    meeting = meetings.new_meeting().save(
+        status="",
+        transcript="[0:00] **You:** Hi.\n\n[0:04] **Speaker 1:** Hey there.",
+    )
+    path = f"/api/meetings/{meeting.stem}"
+    assert hub("GET", path).json["speakers"] == ["You", "Speaker 1"]
+    res = hub("POST", f"{path}/rename-speaker", {"from": "Speaker 1", "to": "Alex"})
+    assert res.status == 200
+    assert res.json["meeting"]["speakers"] == ["You", "Alex"]
+    assert "**Alex:** Hey there." in res.json["meeting"]["transcript"]
+    bad = hub("POST", f"{path}/rename-speaker", {"from": "You", "to": "Bad:Name"})
+    assert bad.status == 400

@@ -22,14 +22,13 @@ from pathlib import Path
 from typing import Any
 
 from . import settings
-from .audio import AudioError, NoSound, Recorder, read_audio
+from .audio import RATE, AudioError, NoSound, Recorder, read_audio, read_audio_slice, split_at_pauses
 from .desktop import hotkey
 from .history import History, count_words
-from .hook import apply_hook
 from .insert import InsertError, insert
 from .meetings import WAITING, Meeting, new_meeting, read_meeting, unfinished_meetings
 from .paths import data_dir, private_folder
-from .speech import store
+from .speech import diarize, store
 from .speech.catalogue import DEFAULT_MODEL, MODELS, Model
 from .speech.service import Speech, SpeechError, Stopped
 from .text import clean_text
@@ -42,10 +41,8 @@ SILENCE_WARNING = 3.0  # Seconds of silence at the start before the user is told
 MICROPHONE_GONE = 4.0  # Seconds without any sound, not even silence. A wireless headset may need a moment.
 LOOK_EVERY = 0.1  # Seconds between two looks at a running recording.
 MOST_NAMES = 40  # Names from the dictionary that the model is told about.
-HUB_GONE_AFTER = (
-    0.8  # Seconds without a visible Hub page before the pill is called. A page that reloads comes back sooner.
-)
-MOST_HUB_PAGES = 32  # Hub pages that are followed at once. More are ignored.
+ROLLING_INTERVAL = 5.0  # Seconds between rolling background checks during a meeting.
+ROLLING_MIN_SECONDS = 30.0  # Minimum new audio before transcribing a live meeting chunk.
 
 # What the dictation is doing.
 IDLE, RECORDING, TRANSCRIBING, WRITING = "idle", "recording", "transcribing", "writing"
@@ -67,6 +64,7 @@ class Engine:
         self._model_problem = ""
         self._loading = False
         self._hotkey = ""  # The one that is really set on the desktop, for example "Super+Alt+F".
+        self._reveal_pill = 0
         self._work_is_waiting = True  # Recordings from an earlier run may need their text once a model is loaded.
 
         self._phase = IDLE
@@ -77,11 +75,13 @@ class Engine:
         self._last_text = ""  # Only in memory, so it also works if nothing is kept.
         self._notices: deque[dict[str, Any]] = deque(maxlen=5)  # A window may be busy, so it can catch up.
         self._notice_count = 0
-        self._hub_pages: dict[str, bool] = {}  # Every open Hub page, and whether the user can see it.
-        self._pill_calls = 0  # Goes up when the pill must open by itself, for example when the Hub is minimized.
 
         self._meeting: Meeting | None = None
         self._meeting_recorder: Recorder | None = None
+        self._meeting_system_recorder: Recorder | None = None
+        self._meeting_rolling_stop: threading.Event | None = None
+        self._meeting_rolling_thread: threading.Thread | None = None
+        self._meeting_live: dict[str, Any] | None = None
         self._meeting_progress: float | None = None  # From 0 to 1 while a meeting becomes text.
         self._queued_meetings: set[str] = set()
 
@@ -105,6 +105,13 @@ class Engine:
         if (keys := hotkey()) != self._hotkey:
             self._update(hotkey=keys)
 
+    def reveal_pill(self) -> None:
+        """Pop out and raise the floating pill, for example when the Hub is minimized."""
+        with self._changed:
+            self._reveal_pill += 1
+            self._version += 1
+            self._changed.notify_all()
+
     def _finish_earlier_recordings(self) -> None:
         """Turn everything into text that an earlier run, or a missing model, has left behind."""
         self.retry()
@@ -117,13 +124,16 @@ class Engine:
         """Stop everything. A running recording is saved, and finished at the next start."""
         self._closing.set()
         self._no_dictation.set()
+        if self._meeting_rolling_stop:
+            self._meeting_rolling_stop.set()
         with self._commands:
-            for recorder in (self._recorder, self._meeting_recorder):
+            for recorder in (self._recorder, self._meeting_recorder, self._meeting_system_recorder):
                 if recorder:
                     recorder.stop()
             if self._meeting:
                 self._meeting.save(status=WAITING)
-            self._recorder = self._meeting_recorder = self._meeting = None
+            self._recorder = self._meeting_recorder = self._meeting_system_recorder = self._meeting = None
+            self._meeting_rolling_stop = self._meeting_rolling_thread = self._meeting_live = None
         self._update()  # Wakes everybody who watches, so they can end too.
         self._speech.close()
         self._dictations.shutdown(cancel_futures=True)
@@ -172,12 +182,12 @@ class Engine:
                 "runs_on": speech.runs_on,
                 "pinned": self._settings["pinned"],
                 "edge_monitor": self._settings["edge_monitor"],
+                "edge_x": self._settings["edge_x"],
                 "edge_y": self._settings["edge_y"],
                 "theme": self._settings["theme"],
                 "user_name": self._settings["user_name"],
                 "hotkey": self._hotkey,
-                "hub_visible": any(self._hub_pages.values()),
-                "pill_calls": self._pill_calls,
+                "reveal_pill": self._reveal_pill,
                 "changes": dict(self._changes),
             }
 
@@ -218,34 +228,6 @@ class Engine:
             self._notice_count += 1
             self._notices.append({"number": self._notice_count, "text": text, "problem": problem, "time": time.time()})
         self._update()
-
-    # --------------------------------------------------------------------------
-    # The Hub's windows
-    # --------------------------------------------------------------------------
-    def hub_page(self, page: str, visible: bool | None) -> None:
-        """Note whether the user can see a Hub page. None means that the page is closed.
-
-        When the last visible page is minimized or closed, the pill opens by itself,
-        so the user can still dictate with one click.
-        """
-        with self._changed:
-            before = any(self._hub_pages.values())
-            if visible is None:
-                self._hub_pages.pop(page, None)
-            elif page in self._hub_pages or len(self._hub_pages) < MOST_HUB_PAGES:
-                self._hub_pages[page] = visible
-            gone = before and not any(self._hub_pages.values())
-        self._update()
-        if gone and not self.closed:
-            timer = threading.Timer(HUB_GONE_AFTER, self._call_pill_if_hub_is_gone)
-            timer.daemon = True
-            timer.start()
-
-    def _call_pill_if_hub_is_gone(self) -> None:
-        with self._changed:
-            if any(self._hub_pages.values()) or self.closed or not self._settings["pill_when_hub_hides"]:
-                return
-        self._update(pill_calls=self._pill_calls + 1)
 
     # --------------------------------------------------------------------------
     # The model
@@ -474,7 +456,7 @@ class Engine:
             raise Stopped
         with self._speech_in_use() as speech:
             heard = speech.hear(read_audio(path), chosen["language"], names, keep_going)
-        text = apply_hook(clean_text(heard.text, chosen, heard.language))
+        text = clean_text(heard.text, chosen, heard.language)
         with self._commands:
             if not keep_going():
                 raise Stopped
@@ -544,8 +526,109 @@ class Engine:
             meeting.audio.unlink(missing_ok=True)
             self.tell(str(error), problem=True)
             return
+        sys_recorder: Recorder | None = None
+        if self._settings.get("meeting_system_audio", True):
+            candidate = Recorder(meeting.system_audio, capture_sink=True)
+            try:
+                candidate.start()
+                sys_recorder = candidate
+            except AudioError as error:
+                log.warning("Could not record system audio for %s: %s", meeting.stem, error)
+                meeting.system_audio.unlink(missing_ok=True)
+        stop_event = threading.Event()
+        live: dict[str, Any] = {
+            "mic_cursor": 0,
+            "sys_cursor": 0,
+            "pieces": [],
+            "languages": [],
+            "dual": sys_recorder is not None,
+        }
+        self._meeting_system_recorder = sys_recorder
+        self._meeting_rolling_stop = stop_event
+        self._meeting_live = live
         self._update("meetings", meeting=meeting, meeting_recorder=recorder)
         threading.Thread(target=self._watch_meeting, args=(recorder,), daemon=True, name="watch").start()
+        rolling = threading.Thread(
+            target=self._rolling_transcribe_meeting,
+            args=(meeting, recorder, stop_event, live),
+            daemon=True,
+            name="meeting-rolling",
+        )
+        self._meeting_rolling_thread = rolling
+        rolling.start()
+
+    def _rolling_transcribe_meeting(
+        self,
+        meeting: Meeting,
+        recorder: Recorder,
+        stop_event: threading.Event,
+        live: dict[str, Any],
+    ) -> None:
+        while not stop_event.wait(ROLLING_INTERVAL):
+            if self.closed or not meeting.note.exists() or self._meeting_recorder is not recorder:
+                return
+            self._no_dictation.wait()
+            if self.closed or stop_event.is_set() or not meeting.note.exists():
+                return
+            try:
+                added = self._transcribe_live_chunks(meeting, live, stop_event)
+            except Stopped:
+                return
+            except (AudioError, SpeechError) as error:
+                log.debug("Rolling meeting transcription skipped: %s", error)
+                continue
+            except Exception:
+                log.exception("Rolling meeting transcription failed for %s", meeting.stem)
+                continue
+            if added and meeting.note.exists() and self._meeting_recorder is recorder and not stop_event.is_set():
+                chosen = self._settings | {"snippets": {}, "spoken_punctuation": False}
+                lang = _most_common(live["languages"])
+                transcript = _format_meeting_pieces(
+                    live["pieces"], lambda text, cfg=chosen, code=lang: clean_text(text, cfg, code)
+                )
+                with self._commands:
+                    if self._meeting_recorder is recorder and not stop_event.is_set() and meeting.note.exists():
+                        updated = meeting.save(status=RECORDING, transcript=transcript, duration=recorder.seconds)
+                        self._update("meetings", meeting=updated)
+
+    def _transcribe_live_chunks(
+        self, meeting: Meeting, live: dict[str, Any], stop_event: threading.Event
+    ) -> bool:
+        chosen = self._settings | {"snippets": {}, "spoken_punctuation": False}
+        min_samples = max(1, int(ROLLING_MIN_SECONDS * RATE))
+        added = False
+        tracks = [("mic_cursor", meeting.audio, "You" if live["dual"] else "")]
+        if live["dual"]:
+            tracks.append(("sys_cursor", meeting.system_audio, "Other"))
+        for cursor_key, path, speaker in tracks:
+            if stop_event.is_set() or self.closed or not path.exists():
+                continue
+            samples, _ = read_audio_slice(path, live[cursor_key])
+            if samples.size < min_samples or (ROLLING_MIN_SECONDS >= 1.0 and samples.size == min_samples):
+                continue
+            if samples.size > max(min_samples, RATE):
+                _, end = split_at_pauses(samples, max(ROLLING_MIN_SECONDS, 0.8))[0]
+            else:
+                end = int(samples.size)
+            if end <= 0:
+                continue
+            chunk = samples[:end]
+            offset = live[cursor_key] / RATE
+
+            def keep_going(done: float = 0) -> bool:
+                self._no_dictation.wait()
+                return not self.closed and not stop_event.is_set() and meeting.note.exists()
+
+            with self._speech_in_use() as speech:
+                heard = speech.hear(chunk, chosen["language"], keep_going=keep_going)
+            live[cursor_key] += end
+            for piece_start, text in heard.pieces:
+                if text:
+                    live["pieces"].append((offset + piece_start, speaker, text))
+                    added = True
+            if heard.language:
+                live["languages"].append(heard.language)
+        return added
 
     def _watch_meeting(self, recorder: Recorder) -> None:
         warned = False
@@ -563,35 +646,77 @@ class Engine:
                         self._stop_meeting()
 
     def _stop_meeting(self) -> None:
-        recorder, meeting = self._meeting_recorder, self._meeting
+        recorder, sys_recorder, meeting = self._meeting_recorder, self._meeting_system_recorder, self._meeting
+        stop_event, rolling_thread, live = (
+            self._meeting_rolling_stop,
+            self._meeting_rolling_thread,
+            self._meeting_live,
+        )
         assert recorder and meeting
+        if stop_event:
+            stop_event.set()
         seconds = recorder.seconds
+        self._meeting_system_recorder = None
+        self._meeting_rolling_stop = None
+        self._meeting_rolling_thread = None
+        self._meeting_live = None
         self._update(meeting=None, meeting_recorder=None, meeting_progress=0.0)
-        self._queue_meeting(meeting, recorder, seconds)
+        self._queue_meeting(
+            meeting, recorder, seconds, sys_recorder=sys_recorder, rolling_thread=rolling_thread, live=live
+        )
 
     def retry_meeting(self, stem: str) -> None:
         """Turn the recording of a meeting into text again."""
         with self._commands:
             meeting = read_meeting(stem)
-            if meeting is None or not meeting.audio.exists():
+            if meeting is None or (not meeting.audio.exists() and not meeting.system_audio.exists()):
                 raise SpeechError("This meeting has no recording.")
             if self._meeting and self._meeting.stem == stem:
                 raise SpeechError("This meeting is still being recorded.")
             self._queue_meeting(meeting.save(status=WAITING, problem=""))
 
-    def _queue_meeting(self, meeting: Meeting, recorder: Recorder | None = None, seconds: float = 0) -> None:
+    def _queue_meeting(
+        self,
+        meeting: Meeting,
+        recorder: Recorder | None = None,
+        seconds: float = 0,
+        sys_recorder: Recorder | None = None,
+        rolling_thread: threading.Thread | None = None,
+        live: dict[str, Any] | None = None,
+    ) -> None:
         if meeting.stem in self._queued_meetings:
             return
         self._queued_meetings.add(meeting.stem)
 
         def work() -> None:
             waiting = meeting
+            active_live = live
             try:
                 if recorder:
                     recorder.stop()
-                    waiting = meeting.save(status=WAITING, duration=seconds)
+                if sys_recorder:
+                    try:
+                        sys_recorder.stop()
+                    except Exception:
+                        log.exception("The system audio recorder did not stop properly")
+                if rolling_thread is not None:
+                    rolling_thread.join(timeout=30)
+                    if rolling_thread.is_alive():
+                        log.warning("Rolling transcription still running for %s; transcribing from disk", meeting.stem)
+                        active_live = None
+                if recorder:
+                    chosen = self._settings | {"snippets": {}, "spoken_punctuation": False}
+                    partial = (
+                        _format_meeting_pieces(
+                            active_live["pieces"],
+                            lambda text: clean_text(text, chosen, _most_common(active_live["languages"])),
+                        )
+                        if active_live and active_live["pieces"]
+                        else meeting.transcript
+                    )
+                    waiting = meeting.save(status=WAITING, duration=seconds, transcript=partial)
                     self._update("meetings")
-                self._transcribe_meeting(waiting)
+                self._transcribe_meeting(waiting, live=active_live)
             except Exception:
                 log.exception("Could not finish %s", meeting.stem)
             finally:
@@ -600,19 +725,128 @@ class Engine:
 
         self._meetings.submit(work)
 
-    def _transcribe_meeting(self, meeting: Meeting) -> None:
+    def _transcribe_meeting(self, meeting: Meeting, live: dict[str, Any] | None = None) -> None:
         """Turn a recording into a note. If it fails, the note says why, and the recording stays."""
-
-        def keep_going(done: float) -> bool:
-            self._update(meeting_progress=round(done, 2))
-            self._no_dictation.wait()  # Whoever is dictating is waiting for the text right now.
-            return not self.closed and meeting.note.exists()
-
-        # A snippet such as "my address" is for the user's own dictation, not for what others say.
         chosen = self._settings | {"snippets": {}, "spoken_punctuation": False}
+        dual = meeting.system_audio.exists() and meeting.system_audio.stat().st_size > 44
+        pieces: list[tuple[float, str, str]] = list(live["pieces"]) if live else []
+        languages: list[str] = list(live["languages"]) if live else []
+        if live and not live["dual"] and dual:
+            # Should not happen, but normalize speakers if needed.
+            pieces = [(t, "You", txt) for t, _, txt in pieces]
+        elif not dual and pieces:
+            pieces = [(t, "", txt) for t, _, txt in pieces]
+
+        def make_keep_going(base: float, span: float) -> Callable[[float], bool]:
+            def keep_going(done: float) -> bool:
+                self._update(meeting_progress=round(base + span * done, 2))
+                self._no_dictation.wait()  # Whoever is dictating is waiting for the text right now.
+                return not self.closed and meeting.note.exists()
+
+            return keep_going
+
         try:
+            use_diarize = bool(self._settings.get("meeting_diarize", False)) and diarize.is_available()
             with self._speech_in_use() as speech:
-                heard = speech.hear(read_audio(meeting.audio), chosen["language"], keep_going=keep_going)
+                if not dual:
+                    if use_diarize:
+                        samples = read_audio(meeting.audio)
+                        duration = samples.size / RATE
+                        pieces, languages = self._transcribe_diarized_track(
+                            speech, samples, chosen, make_keep_going, 0.0, 1.0, fallback_speaker=""
+                        )
+                    else:
+                        mic_cursor = live["mic_cursor"] if live else 0
+                        if mic_cursor > 0:
+                            tail, total = read_audio_slice(meeting.audio, mic_cursor)
+                            duration = total / RATE
+                            if tail.size >= RATE * 0.1:
+                                heard = speech.hear(tail, chosen["language"], keep_going=make_keep_going(0.0, 1.0))
+                                offset = mic_cursor / RATE
+                                pieces.extend((offset + start, "", text) for start, text in heard.pieces)
+                                if heard.language:
+                                    languages.append(heard.language)
+                        else:
+                            heard = speech.hear(
+                                read_audio(meeting.audio), chosen["language"], keep_going=make_keep_going(0.0, 1.0)
+                            )
+                            duration = heard.seconds
+                            pieces = [(start, "", text) for start, text in heard.pieces]
+                            if heard.language:
+                                languages = [heard.language]
+                else:
+                    durations: list[float] = []
+                    no_sound_errors: list[NoSound] = []
+                    if meeting.audio.exists():
+                        cursor = live["mic_cursor"] if live else 0
+                        if cursor > 0:
+                            samples, total = read_audio_slice(meeting.audio, cursor)
+                            durations.append(total / RATE)
+                            if samples.size >= RATE * 0.1:
+                                heard = speech.hear(
+                                    samples, chosen["language"], keep_going=make_keep_going(0.0, 0.5)
+                                )
+                                offset = cursor / RATE
+                                pieces.extend((offset + start, "You", text) for start, text in heard.pieces)
+                                if heard.language:
+                                    languages.append(heard.language)
+                        else:
+                            try:
+                                samples = read_audio(meeting.audio)
+                            except NoSound as error:
+                                no_sound_errors.append(error)
+                            else:
+                                durations.append(samples.size / RATE)
+                                heard = speech.hear(
+                                    samples, chosen["language"], keep_going=make_keep_going(0.0, 0.5)
+                                )
+                                pieces.extend((start, "You", text) for start, text in heard.pieces)
+                                if heard.language:
+                                    languages.append(heard.language)
+                    if meeting.system_audio.exists():
+                        if use_diarize:
+                            # Re-cluster Track B globally so speaker labels stay consistent across the whole meeting.
+                            pieces = [(t, spk, txt) for t, spk, txt in pieces if spk != "Other"]
+                            try:
+                                sys_samples = read_audio(meeting.system_audio)
+                            except NoSound as error:
+                                no_sound_errors.append(error)
+                            else:
+                                durations.append(sys_samples.size / RATE)
+                                sys_pieces, sys_langs = self._transcribe_diarized_track(
+                                    speech, sys_samples, chosen, make_keep_going, 0.5, 0.5, fallback_speaker="Other"
+                                )
+                                pieces.extend(sys_pieces)
+                                languages.extend(sys_langs)
+                        else:
+                            cursor = live["sys_cursor"] if live else 0
+                            if cursor > 0:
+                                samples, total = read_audio_slice(meeting.system_audio, cursor)
+                                durations.append(total / RATE)
+                                if samples.size >= RATE * 0.1:
+                                    heard = speech.hear(
+                                        samples, chosen["language"], keep_going=make_keep_going(0.5, 0.5)
+                                    )
+                                    offset = cursor / RATE
+                                    pieces.extend((offset + start, "Other", text) for start, text in heard.pieces)
+                                    if heard.language:
+                                        languages.append(heard.language)
+                            else:
+                                try:
+                                    samples = read_audio(meeting.system_audio)
+                                except NoSound as error:
+                                    no_sound_errors.append(error)
+                                else:
+                                    durations.append(samples.size / RATE)
+                                    heard = speech.hear(
+                                        samples, chosen["language"], keep_going=make_keep_going(0.5, 0.5)
+                                    )
+                                    pieces.extend((start, "Other", text) for start, text in heard.pieces)
+                                    if heard.language:
+                                        languages.append(heard.language)
+                    if not pieces and not durations and no_sound_errors:
+                        raise no_sound_errors[0]
+                    duration = max(durations, default=meeting.duration)
         except Stopped:
             return  # The app is closing, or the meeting was deleted. If it is still there, the next start goes on.
         except Exception as error:
@@ -625,15 +859,52 @@ class Engine:
             return
         if not meeting.note.exists():
             return  # It was deleted meanwhile, and must not come back.
+        language = _most_common(languages)
         meeting.save(
             status="",
             problem="",
-            transcript=_with_times(heard.pieces, lambda text: clean_text(text, chosen, heard.language)),
-            duration=heard.seconds,
-            language=heard.language,
+            transcript=_format_meeting_pieces(pieces, lambda text: clean_text(text, chosen, language)),
+            duration=duration,
+            language=language,
             model=speech.model.name,
         )
         self.tell("The meeting notes are ready.")
+
+    def _transcribe_diarized_track(
+        self,
+        speech: Speech,
+        samples: Any,
+        chosen: dict[str, Any],
+        make_keep_going: Callable[[float, float], Callable[[float], bool]],
+        base: float,
+        span: float,
+        fallback_speaker: str,
+    ) -> tuple[list[tuple[float, str, str]], list[str]]:
+        try:
+            turns = diarize.diarize(samples)
+        except (ImportError, OSError, RuntimeError, ValueError) as error:
+            log.warning("Speaker diarization failed (%s); falling back to single track", error)
+            turns = []
+        if not turns:
+            heard = speech.hear(samples, chosen["language"], keep_going=make_keep_going(base, span))
+            return (
+                [(start, fallback_speaker, text) for start, text in heard.pieces],
+                [heard.language] if heard.language else [],
+            )
+        pieces: list[tuple[float, str, str]] = []
+        languages: list[str] = []
+        total_turns = max(len(turns), 1)
+        for index, (start_s, end_s, speaker) in enumerate(turns):
+            seg = samples[int(start_s * RATE) : int(end_s * RATE)]
+            if seg.size < int(RATE * 0.1):
+                continue
+            turn_base = base + span * (index / total_turns)
+            turn_span = span / total_turns
+            heard = speech.hear(seg, chosen["language"], keep_going=make_keep_going(turn_base, turn_span))
+            pieces.extend((start_s + piece_start, speaker, text) for piece_start, text in heard.pieces)
+            if heard.language:
+                languages.append(heard.language)
+        return pieces, languages
 
     # --------------------------------------------------------------------------
     # The pill
@@ -642,21 +913,32 @@ class Engine:
         """Fix the pill in its place, or let it be moved again."""
         self.change_settings({"pinned": not self._settings["pinned"]})
 
-    def move_pill(self, screen: int, height: int | None = None) -> None:
-        """Move the pill to a screen, counted from 1, and to a height on it. None is a good place in the middle."""
-        self.change_settings({"edge_monitor": screen, "edge_y": height})
+    def move_pill(self, screen: int, height: int | None = None, x: int | None = None) -> None:
+        """Move the pill to a screen, counted from 1, and to (x, height). None resets x to right edge."""
+        self.change_settings({"edge_monitor": screen, "edge_y": height, "edge_x": x})
 
 
-def _with_times(pieces: tuple[tuple[float, str], ...], clean: Callable[[str], str]) -> str:
-    """Write a transcript with the time in front of each paragraph."""
+def _most_common(languages: list[str]) -> str:
+    return max(languages, key=languages.count) if languages else ""
+
+
+def _format_meeting_pieces(pieces: list[tuple[float, str, str]], clean: Callable[[str], str]) -> str:
+    """Write a transcript with timestamps and optional speaker labels in chronological order."""
+    ordered = sorted(pieces, key=lambda item: (item[0], 0 if item[1] in ("", "You") else 1))
     paragraphs = []
-    for start, heard in pieces:
+    for start, speaker, heard in ordered:
         if text := clean(heard):
             minutes, seconds = divmod(int(start), 60)
             hours, minutes = divmod(minutes, 60)
             clock = f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
-            paragraphs.append(f"[{clock}] {text}")
+            prefix = f"**{speaker}:** " if speaker else ""
+            paragraphs.append(f"[{clock}] {prefix}{text}")
     return "\n\n".join(paragraphs)
+
+
+def _with_times(pieces: tuple[tuple[float, str], ...], clean: Callable[[str], str]) -> str:
+    """Write a transcript with the time in front of each paragraph."""
+    return _format_meeting_pieces([(start, "", heard) for start, heard in pieces], clean)
 
 
 def _unfinished_folder() -> Path:

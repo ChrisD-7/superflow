@@ -6,19 +6,14 @@ yes. SuperFlow never asks for a password itself: `sudo` does that.
 
 from __future__ import annotations
 
-import re
 import shlex
 import shutil
 import subprocess
 import sys
-import time
-from importlib import metadata
 from pathlib import Path
 
 from . import desktop
-from .checks import KEYBOARD_RULE, PRIVATE_KEYBOARD, Check, can_type, check_everything, report
-from .errors import UserError
-from .paths import parts_dir
+from .checks import PRIVATE_KEYBOARD, Check, check_everything, report
 
 # The optional parts, from pyproject.toml.
 PARTS = {
@@ -30,75 +25,19 @@ PARTS = {
 }
 
 
-def project_folder() -> Path | None:
-    """Return SuperFlow's own project folder, or None for the downloaded app."""
-    folder = Path(__file__).resolve().parents[1]
-    return folder if (folder / "pyproject.toml").exists() else None
-
-
 def add_parts(names: list[str]) -> int:
     """Install optional parts into the Python that runs SuperFlow."""
-    folder = project_folder()
-    extras = [name for name in names if name != "onnx"]  # That one is always installed.
-    if folder:
-        wanted = f"{folder}[{','.join(extras)}]" if extras else str(folder)
-        command = [sys.executable, "-m", "pip", "install", "--editable", wanted]
-    elif not extras:
-        print("Nothing to add.")
-        return 0
-    else:  # The downloaded app: its own Python may belong to root, so the parts go into the user's folder.
-        command = [sys.executable, "-m", "pip", "install", "--upgrade", "--target", str(parts_dir())]
-        command += part_requirements(extras)
+    folder = Path(__file__).resolve().parents[1]
+    if not (folder / "pyproject.toml").exists():
+        print("SuperFlow was not installed from its own folder, so it cannot add parts.", file=sys.stderr)
+        return 1
+    extras = ",".join(name for name in names if name != "onnx")  # That one is always installed.
+    command = [sys.executable, "-m", "pip", "install", "--editable", f"{folder}[{extras}]" if extras else str(folder)]
     print(shlex.join(command))
     code = subprocess.run(command).returncode
     if code == 0:
         print("Done. If SuperFlow is running, end it and start it again.")
     return code
-
-
-# Run by pkexec as root. The rule's path comes as $1, so no path is ever part of the script.
-_ALLOW_TYPING = (
-    "modprobe uinput 2>/dev/null; "
-    "{ [ -e /usr/lib/udev/rules.d/60-superflow.rules ] || "  # The .deb package brings it.
-    'install -m 644 "$1" /etc/udev/rules.d/60-superflow.rules; } && '
-    "udevadm control --reload-rules && udevadm trigger --name-match=uinput"
-)
-PKEXEC_DISMISSED = (126, 127)  # The user closed the password window, or is not allowed.
-
-
-def allow_typing() -> None:
-    """Install the rule that lets the person at the computer use a virtual keyboard.
-
-    The desktop asks for the password in a window of its own (polkit). Raises UserError if it did not work.
-    """
-    if can_type():
-        return
-    if not shutil.which("pkexec"):
-        raise UserError("This computer cannot ask for your password here. Run: superflow setup")
-    command = ["pkexec", "/bin/sh", "-c", _ALLOW_TYPING, "sh", str(KEYBOARD_RULE)]
-    try:
-        code = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=300).returncode
-    except subprocess.TimeoutExpired:
-        raise UserError("Nobody answered the password window.") from None
-    if code in PKEXEC_DISMISSED:
-        raise UserError("SuperFlow was not allowed to type for you. You can try again at any time.")
-    for _ in range(20):  # udev needs a moment to change the device.
-        if can_type():
-            return
-        time.sleep(0.1)
-    if code:
-        raise UserError("The permission could not be set. Run: superflow setup")
-    raise UserError("The permission is set. Log out and in again, so it is used.")
-
-
-def part_requirements(extras: list[str]) -> list[str]:
-    """Return what the optional parts need, as pip understands it, from SuperFlow's own package data."""
-    wanted = []
-    for line in metadata.requires("superflow") or []:
-        requirement, _, condition = line.partition(";")
-        if any(re.search(rf"""extra\s*==\s*["']{re.escape(extra)}["']""", condition) for extra in extras):
-            wanted.append(requirement.strip())
-    return wanted
 
 
 class _Questions:

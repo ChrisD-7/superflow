@@ -174,17 +174,3 @@ def test_the_pill_needs_nothing_from_our_own_environment():
         ["/usr/bin/python3", "-I", "-c", code, str(Path(view.__file__).parents[1])], capture_output=True
     )
     assert done.returncode == 0, done.stderr
-
-
-def test_the_screen_under_the_mouse():
-    screens = [(0, 0, 1920, 1080), (1920, 0, 2560, 1440)]
-    assert view.screen_under(100, 100, screens) == 1
-    assert view.screen_under(1920, 10, screens) == 2
-    assert view.screen_under(4479, 1439, screens) == 2
-    assert view.screen_under(5000, 10, screens) == 0
-
-
-def test_the_pill_opens_only_when_it_is_called_again():
-    assert view.is_called({"pill_calls": 0}, {"pill_calls": 1})
-    assert not view.is_called({"pill_calls": 2}, {"pill_calls": 2})
-    assert not view.is_called({}, {})  # An older app that does not know about it.

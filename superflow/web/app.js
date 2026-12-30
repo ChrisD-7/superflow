@@ -243,8 +243,6 @@
         await loadScratchpad();
       } else if (page === "settings") {
         await Promise.all([loadModels(), loadAudioSources(), loadConfig(), loadDesktop()]);
-      } else if (page === "welcome") {
-        await loadWelcome();
       }
     } catch (err) {
       console.error(`Error loading ${page}:`, err);
@@ -260,26 +258,9 @@
     settings: ["dictionary", "snippets", "settings"],
   };
 
-  // This window's own name, so the app knows which of its windows the user can see.
-  const PAGE_ID = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
-  const isVisible = () => document.visibilityState === "visible";
-
-  /** Tell the app whether the user can see this window. When nobody can, the pill opens. */
-  function reportVisibility(visible = isVisible()) {
-    fetch("/api/hub-visibility", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ page: PAGE_ID, visible }),
-      keepalive: true, // It must arrive even while the window is closing.
-    }).catch(() => {}); // The app may be gone. Then there is no pill to open either.
-  }
-
   /** Listen to the app. It reports every change, so this page never has to ask. */
   function listen() {
-    const events = new EventSource(`/api/events?page=${PAGE_ID}&visible=${isVisible() ? 1 : 0}`);
-    events.onopen = () => reportVisibility(); // After a lost connection, the address still has the old value.
-    document.addEventListener("visibilitychange", () => reportVisibility());
-    window.addEventListener("pagehide", () => reportVisibility(false));
+    const events = new EventSource("/api/events");
     events.onmessage = (event) => showApp(JSON.parse(event.data));
     events.onerror = () => {
       // The browser tries again by itself, unless the app refuses this window's old secret.
@@ -302,9 +283,7 @@
       const changed = Object.keys(SHOWN_ON).filter((name) => app.changes[name] !== before.changes[name]);
       if (changed.some((name) => SHOWN_ON[name].includes(state.page))) loadPageData(state.page);
       else if (state.page === "settings" && changed.includes("models")) loadModels(); // Only the list of models.
-      else if (state.page === "welcome" && changed.includes("models")) loadWelcomeModel(); // Not all the checks.
     }
-    if (state.page === "welcome" && before?.hotkey !== app.hotkey) markStep("hotkey", Boolean(app.hotkey));
     if (state.page === "models" && state.modelsData) renderActiveModel(state.modelsData);
   }
 
@@ -575,15 +554,31 @@
       ? `<audio class="meeting-audio" controls preload="metadata" src="/api/meetings/${encodeURIComponent(detail.stem)}/audio"></audio>`
       : "";
     let body = renderMarkdown(detail.transcript);
-    if (recording) body = `<p class="empty-sub">The text appears here after the meeting.</p>`;
+    if (recording) {
+      body = (detail.transcript || "").trim()
+        ? `<p class="empty-sub">Live transcript — updating as the meeting runs…</p>${renderMarkdown(detail.transcript)}`
+        : `<p class="empty-sub">Live transcript will appear here as the meeting runs.</p>`;
+    }
     if (waiting) {
+      const liveHtml = (detail.transcript || "").trim() ? renderMarkdown(detail.transcript) : "";
       body = `
         <p class="empty-sub">${escapeHtml(detail.problem || "The recording is saved. The text is not ready yet.")}</p>
         <p class="empty-sub" id="meeting-progress" hidden></p>
-        <button class="btn btn-secondary" id="meeting-retry-btn" type="button">Try again</button>`;
+        <button class="btn btn-secondary" id="meeting-retry-btn" type="button">Try again</button>
+        ${liveHtml}`;
     } else if (detail.problem) {
       body = `<p class="empty-sub">${escapeHtml(detail.problem)}</p>`;
     }
+
+    const speakersHtml =
+      !recording && !waiting && Array.isArray(detail.speakers) && detail.speakers.length > 0
+        ? `<div class="meeting-chips">${detail.speakers
+            .map(
+              (spk) =>
+                `<button type="button" class="meta-chip speaker-rename-btn" data-speaker="${escapeHtml(spk)}" title="Click to rename speaker">${escapeHtml(spk)} ✎</button>`
+            )
+            .join("")}</div>`
+        : "";
 
     el.innerHTML = `
       <div class="meeting-detail-header">
@@ -595,6 +590,7 @@
             ${detail.model ? `<span class="meta-chip">${escapeHtml(detail.model)}</span>` : ""}
             ${meetingBadge(detail)}
           </div>
+          ${speakersHtml}
         </div>
         <div class="toolbar-actions">
           <button class="icon-btn" id="meeting-copy-btn" type="button" title="Copy note" aria-label="Copy note">${ICON_COPY}</button>
@@ -606,6 +602,23 @@
     if (state.app) renderMeetingProgress(state.app);
 
     $("#meeting-copy-btn").addEventListener("click", () => copyText(detail.markdown, "Meeting note copied"));
+    el.querySelectorAll(".speaker-rename-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const oldName = btn.dataset.speaker || "";
+        const nextName = window.prompt(`Rename "${oldName}" to:`, oldName);
+        if (!nextName || !nextName.trim() || nextName.trim() === oldName) return;
+        try {
+          const res = await api(`/api/meetings/${encodeURIComponent(detail.stem)}/rename-speaker`, {
+            method: "POST",
+            body: JSON.stringify({ from: oldName, to: nextName.trim() }),
+          });
+          if (res?.meeting) renderMeetingDetail(res.meeting);
+          showToast("Speaker renamed");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
     $("#meeting-retry-btn")?.addEventListener("click", async () => {
       try {
         await api(`/api/meetings/${encodeURIComponent(detail.stem)}/retry`, { method: "POST" });
@@ -753,93 +766,7 @@
       console.error(`Model ${action}:`, err);
       showToast(err.message);
     }
-    await (state.page === "welcome" ? loadWelcomeModel() : loadModels());
-  }
-
-  // ---------- Welcome: the first start ----------
-  /** Show whether a step of the welcome page is done. */
-  function markStep(name, done, waiting = "To do") {
-    const step = $(`#welcome-step-${name}`);
-    step.classList.toggle("is-done", done);
-    const badge = step.querySelector("[data-welcome-state]");
-    if (!badge) return;
-    badge.textContent = done ? "Done" : waiting;
-    badge.className = `badge ${done ? "badge-installed" : "badge-muted"}`;
-  }
-
-  const loadWelcomeModel = oneAtATime(async () => {
-    const data = await api("/api/models");
-    state.modelsData = data;
-    const active = data.models.find((m) => m.active);
-    const shown = active || data.models.find((m) => m.recommended) || data.models[0];
-    $("#welcome-model").innerHTML = shown ? modelRow(shown, data.languages) : "";
-    state.welcomeModelReady = Boolean(active?.installed);
-    markStep("model", state.welcomeModelReady);
-    showWelcomeNote();
-  });
-
-  const loadWelcome = oneAtATime(async () => {
-    const [setup, desktop] = await Promise.all([api("/api/setup"), api("/api/desktop"), loadWelcomeModel()]);
-    state.welcomeCanType = setup.can_type;
-    markStep("typing", setup.can_type);
-    const typing = setup.checks.find((c) => c.name === "Writing text");
-    $("#welcome-allow-typing").hidden = setup.can_type || !setup.can_ask_for_password;
-    const advice = $("#welcome-typing-advice");
-    advice.hidden = setup.can_type || setup.can_ask_for_password;
-    advice.innerHTML = advice.hidden
-      ? ""
-      : `Run this in a terminal:${(typing?.advice || []).map((line) => `<code>${escapeHtml(line)}</code>`).join("")}`;
-
-    markStep("hotkey", Boolean(desktop.hotkey), desktop.can_set_hotkey ? "To do" : "By hand");
-    $("#welcome-set-hotkey").hidden = Boolean(desktop.hotkey) || !desktop.can_set_hotkey;
-    $("#welcome-hotkey-desc").textContent = desktop.can_set_hotkey
-      ? "Press it in any app to start a dictation, and again to finish it."
-      : desktop.by_hand;
-    $("#welcome-login").checked = desktop.starts_at_login;
-    markStep("login", desktop.starts_at_login);
-
-    const handled = ["Speech model", "Writing text", "Hotkey"];
-    const other = setup.checks.filter((c) => c.needed && !c.fine && !handled.includes(c.name));
-    $("#welcome-other").hidden = other.length === 0;
-    $("#welcome-other-list").innerHTML = other
-      .map((c) => `
-        <div class="welcome-check">
-          <strong>${escapeHtml(c.name)}</strong>: ${escapeHtml(c.detail)}
-          ${c.advice.map((line) => `<code>${escapeHtml(line)}</code>`).join("")}
-        </div>`)
-      .join("");
-    showWelcomeNote();
-  });
-
-  function showWelcomeNote() {
-    const missing = [];
-    if (!state.welcomeModelReady) missing.push("a speech model");
-    if (state.welcomeCanType === false) missing.push("permission to write");
-    $("#welcome-finish-note").textContent = missing.length
-      ? `SuperFlow still needs ${missing.join(" and ")}.`
-      : "Everything is ready. Press your hotkey, or click the pill at the edge of the screen.";
-  }
-
-  async function allowTyping() {
-    const button = $("#welcome-allow-typing");
-    button.disabled = true;
-    button.textContent = "Waiting for your password…";
-    try {
-      await api("/api/setup/typing", { method: "POST", body: "{}" });
-      showToast("SuperFlow can now write for you");
-    } catch (err) {
-      showToast(err.message, 8000);
-    } finally {
-      button.disabled = false;
-      button.textContent = "Allow";
-    }
-    await loadWelcome();
-  }
-
-  async function finishWelcome() {
-    await updateConfig({ welcome_done: true });
-    history.replaceState(null, "", "#home");
-    switchPage("home");
+    await loadModels();
   }
 
   async function searchModels(query) {
@@ -1139,8 +1066,9 @@
     const name = $("#setting-user-name");
     if (document.activeElement !== name) name.value = cfg.user_name || ""; // The user may be typing.
     $("#setting-insert").checked = cfg.insert_text !== false;
+    $("#setting-meeting-system-audio").checked = cfg.meeting_system_audio !== false;
+    $("#setting-meeting-diarize").checked = Boolean(cfg.meeting_diarize);
     $("#setting-fillers").checked = Boolean(cfg.remove_fillers);
-    $("#setting-pill-hub").checked = cfg.pill_when_hub_hides !== false;
     $("#setting-punctuation").checked = Boolean(cfg.spoken_punctuation);
     const keep = String(cfg.keep_days ?? "");
     const known = [...$("#setting-keep-days").options].some((choice) => choice.value === keep);
@@ -1166,7 +1094,52 @@
   function showDesktop(desktop) {
     $("#setting-login").checked = desktop.starts_at_login;
     $("#setting-hotkey-btn").hidden = !desktop.can_set_hotkey;
+    $("#setting-hotkey-change-btn").hidden = !desktop.can_set_hotkey;
     if (!desktop.can_set_hotkey) $("#setting-hotkey-desc").textContent = desktop.by_hand;
+  }
+
+  function formatCapturedKey(e) {
+    const ignored = new Set(["Meta", "Control", "Alt", "Shift", "Super", "Hyper", "CapsLock", "NumLock"]);
+    if (ignored.has(e.key)) return "";
+    const held = [];
+    if (e.metaKey) held.push("Super");
+    if (e.ctrlKey) held.push("Ctrl");
+    if (e.altKey) held.push("Alt");
+    if (e.shiftKey) held.push("Shift");
+    let last = e.key === " " ? "Space" : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+    if (last === "ArrowUp") last = "Up";
+    else if (last === "ArrowDown") last = "Down";
+    else if (last === "ArrowLeft") last = "Left";
+    else if (last === "ArrowRight") last = "Right";
+    return held.length ? `${held.join("+")}+${last}` : last;
+  }
+
+  function startHotkeyCapture() {
+    const btn = $("#setting-hotkey-change-btn");
+    if (!btn || btn.dataset.capturing === "1") return;
+    btn.dataset.capturing = "1";
+    const original = btn.textContent;
+    btn.textContent = "Press keys... (Esc)";
+    const stop = () => {
+      delete btn.dataset.capturing;
+      btn.textContent = original;
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("blur", stop, true);
+    };
+    const onKey = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        stop();
+        return;
+      }
+      const combo = formatCapturedKey(e);
+      if (!combo) return;
+      stop();
+      changeDesktop({ hotkey_keys: combo });
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("blur", stop, true);
   }
 
   async function loadDesktop() {
@@ -1395,36 +1368,29 @@
     // Settings
     $("#setting-model").addEventListener("change", (e) => changeModel("select", e.target.value));
     $("#setting-mic")?.addEventListener("change", (e) => updateConfig({ input_source: e.target.value }));
+    $("#setting-meeting-system-audio")?.addEventListener("change", (e) =>
+      updateConfig({ meeting_system_audio: e.target.checked })
+    );
+    $("#setting-meeting-diarize")?.addEventListener("change", (e) =>
+      updateConfig({ meeting_diarize: e.target.checked })
+    );
     $("#setting-language")?.addEventListener("change", (e) => updateConfig({ language: e.target.value }));
     $("#setting-device")?.addEventListener("change", (e) => updateConfig({ device: e.target.value }));
     $("#setting-insert-mode")?.addEventListener("change", (e) => updateConfig({ insert_mode: e.target.value }));
     $("#setting-user-name")?.addEventListener("change", (e) => updateConfig({ user_name: e.target.value.trim() }));
     $("#setting-insert").addEventListener("change", (e) => updateConfig({ insert_text: e.target.checked }));
     $("#setting-fillers").addEventListener("change", (e) => updateConfig({ remove_fillers: e.target.checked }));
-    $("#setting-pill-hub").addEventListener("change", (e) => updateConfig({ pill_when_hub_hides: e.target.checked }));
-    $("#setting-welcome-btn").addEventListener("click", () => switchPage("welcome"));
-
-    // Welcome page
-    $("#welcome-model").addEventListener("click", (e) => {
-      const button = e.target.closest("[data-model-action]");
-      if (button) changeModel(button.dataset.modelAction, button.closest("[data-model]").dataset.model);
-    });
-    $("#welcome-all-models").addEventListener("click", () => switchPage("models"));
-    $("#welcome-allow-typing").addEventListener("click", allowTyping);
-    $("#welcome-set-hotkey").addEventListener("click", async () => {
-      await changeDesktop({ hotkey: true });
-      await loadWelcome();
-    });
-    $("#welcome-login").addEventListener("change", async (e) => {
-      await changeDesktop({ starts_at_login: e.target.checked });
-      markStep("login", e.target.checked);
-    });
-    $("#welcome-finish").addEventListener("click", finishWelcome);
     $("#setting-punctuation").addEventListener("change", (e) => updateConfig({ spoken_punctuation: e.target.checked }));
     $("#setting-theme").addEventListener("change", (e) => setTheme(e.target.value));
     $("#setting-login").addEventListener("change", (e) => changeDesktop({ starts_at_login: e.target.checked }));
+    $("#setting-hotkey-change-btn").addEventListener("click", startHotkeyCapture);
     $("#setting-hotkey-btn").addEventListener("click", () => changeDesktop({ hotkey: !state.app?.hotkey }));
     $("#setting-keep-days").addEventListener("change", (e) => changeKeepDays(e.target.value));
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        api("/api/action", { method: "POST", body: JSON.stringify({ action: "reveal_pill" }) }).catch(() => {});
+      }
+    });
 
     switchPage($(`#page-${location.hash.slice(1)}`) ? location.hash.slice(1) : "home");
     listen();

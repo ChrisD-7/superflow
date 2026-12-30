@@ -21,7 +21,7 @@ SAMPLE = Path(__file__).parents[1] / "superflow" / "speech" / "sample.wav"
 RECORDER = """
 import getopt, struct, sys, time
 try:
-    options, files = getopt.getopt(sys.argv[1:], "h", ["format=", "rate=", "channels=", "target="])
+    options, files = getopt.getopt(sys.argv[1:], "hP:", ["format=", "rate=", "channels=", "target=", "properties="])
 except getopt.GetoptError as error:
     sys.exit(f"pw-record: {error}")
 with open(files[0], "wb", buffering=0) as file:

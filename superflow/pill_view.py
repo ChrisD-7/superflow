@@ -120,19 +120,6 @@ def tooltip(status: Status, under_mouse: str) -> tuple[str, str]:
     return "", ""
 
 
-def screen_under(x: int, y: int, screens: list[tuple[int, int, int, int]]) -> int:
-    """Return the number, counted from 1, of the screen (x, y, width, height) that holds a point, or 0."""
-    for number, (left, top, width, height) in enumerate(screens, start=1):
-        if left <= x < left + width and top <= y < top + height:
-            return number
-    return 0
-
-
-def is_called(before: Status, now: Status) -> bool:
-    """Return whether the pill must open by itself, for example because the Hub was minimized."""
-    return now.get("pill_calls", 0) != before.get("pill_calls", 0)
-
-
 def needs_attention(status: Status) -> bool:
     """Return whether the user should open the Hub."""
     return status["model_state"] in ("missing", "failed") or status["unfinished"] > 0

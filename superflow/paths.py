@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import fcntl
 import os
-import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -54,11 +53,6 @@ def data_dir() -> Path:
         if old.exists():
             folder = old
     return private_folder(folder)
-
-
-def parts_dir() -> Path:
-    """Return where `superflow add` puts optional parts when SuperFlow came as a download with its own Python."""
-    return data_home() / "superflow" / "parts" / f"python{sys.version_info.major}.{sys.version_info.minor}"
 
 
 def meetings_dir() -> Path:

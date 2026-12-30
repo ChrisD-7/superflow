@@ -201,10 +201,7 @@ def test_uninstall_keeps_the_words(home, monkeypatch, capsys):
 
 
 # ---- the scripts ----
-SCRIPTS = ["install.sh", "bin/superflow", "packaging/build.sh", "packaging/install.sh", "packaging/superflow"]
-
-
-@pytest.mark.parametrize("script", [*SCRIPTS, "packaging/deb/postinst", "packaging/deb/postrm"])
+@pytest.mark.parametrize("script", ["install.sh", "bin/superflow"])
 def test_scripts_are_programs(script):
     assert os.access(ROOT / script, os.X_OK)
     assert subprocess.run(["bash", "-n", str(ROOT / script)]).returncode == 0
@@ -286,102 +283,3 @@ def test_errors_for_the_user_have_one_kind():
     from superflow.errors import UserError
 
     assert issubclass(StoreError, UserError)
-
-
-# ---- allowing SuperFlow to type, from the Hub's welcome page ----
-@pytest.fixture
-def pkexec(fake_program, tmp_path, monkeypatch):
-    """A stand-in for pkexec that notes its arguments and ends with a chosen code."""
-    log = tmp_path / "pkexec.log"
-
-    def create(code: int, allows: bool) -> Path:
-        allowed = tmp_path / "allowed"
-        script = f"import sys, pathlib; pathlib.Path({str(log)!r}).write_text(repr(sys.argv[1:]))"
-        if allows:
-            script += f"; pathlib.Path({str(allowed)!r}).touch()"
-        fake_program("pkexec", f"{script}; sys.exit({code})")
-        monkeypatch.setattr(installer, "can_type", allowed.exists)
-        monkeypatch.setattr(installer.time, "sleep", lambda _: None)
-        return log
-
-    return create
-
-
-def test_allowing_typing_asks_the_desktop_for_the_password(pkexec):
-    log = pkexec(0, allows=True)
-    installer.allow_typing()
-    arguments = eval(log.read_text())
-    assert arguments[:3] == ["/bin/sh", "-c", installer._ALLOW_TYPING]
-    assert arguments[-1] == str(checks.KEYBOARD_RULE)  # The path is an argument, never part of the script.
-    assert "60-superflow.rules" in installer._ALLOW_TYPING
-
-
-@pytest.mark.parametrize("code", installer.PKEXEC_DISMISSED)
-def test_a_closed_password_window_is_explained(pkexec, code):
-    pkexec(code, allows=False)
-    with pytest.raises(installer.UserError, match="not allowed"):
-        installer.allow_typing()
-
-
-def test_a_rule_that_does_not_work_at_once_asks_for_a_new_login(pkexec):
-    pkexec(0, allows=False)
-    with pytest.raises(installer.UserError, match="Log out"):
-        installer.allow_typing()
-
-
-def test_allowing_typing_does_nothing_if_it_is_allowed(monkeypatch):
-    monkeypatch.setattr(installer, "can_type", lambda: True)
-    monkeypatch.setattr(installer.subprocess, "run", None)  # Would fail if it were used.
-    installer.allow_typing()
-
-
-def test_without_pkexec_the_user_is_sent_to_the_terminal(monkeypatch):
-    monkeypatch.setattr(installer, "can_type", lambda: False)
-    monkeypatch.setattr(installer.shutil, "which", lambda name: None)
-    with pytest.raises(installer.UserError, match="superflow setup"):
-        installer.allow_typing()
-
-
-# ---- the downloaded app ----
-def test_the_downloaded_app_adds_parts_into_the_users_folder(asked, monkeypatch, home):
-    monkeypatch.setattr(installer, "project_folder", lambda: None)
-    monkeypatch.setattr(installer, "part_requirements", lambda extras: [f"{extra}-package" for extra in extras])
-    assert cli.main(["add", "whisper"]) == 0
-    (line,) = asked()
-    assert line == f"-m pip install --upgrade --target {installer.parts_dir()} whisper-package"
-    assert str(installer.parts_dir()).startswith(str(home))
-    assert cli.main(["add", "onnx"]) == 0  # Always there, so nothing to do.
-    assert len(asked()) == 1
-
-
-def test_the_parts_come_from_the_package_data(monkeypatch):
-    requires = ["numpy>=1.26", 'faster-whisper>=1.1.0; extra == "whisper"', "torch>=2.2; extra == 'transformers'"]
-    monkeypatch.setattr(installer.metadata, "requires", lambda name: requires)
-    assert installer.part_requirements(["whisper"]) == ["faster-whisper>=1.1.0"]
-    assert installer.part_requirements(["whisper", "transformers"]) == ["faster-whisper>=1.1.0", "torch>=2.2"]
-    assert installer.part_requirements(["graphics"]) == []
-
-
-def test_the_downloaded_app_names_its_own_starter(monkeypatch, tmp_path):
-    monkeypatch.setenv("SUPERFLOW_PROGRAM", str(tmp_path / "bin/superflow"))
-    assert desktop.program() == tmp_path / "bin/superflow"
-
-
-@pytest.mark.parametrize(
-    ("program", "advice"),
-    [
-        ("/opt/superflow/bin/superflow", "sudo apt remove superflow"),
-        ("/home/me/.local/share/superflow-app/bin/superflow", "rm -r /home/me/.local/share/superflow-app"),
-    ],
-)
-def test_uninstall_says_how_to_remove_the_downloaded_app(home, monkeypatch, capsys, program, advice):
-    monkeypatch.setenv("SUPERFLOW_PROGRAM", program)
-    assert cli.main(["uninstall"]) == 0
-    assert advice in capsys.readouterr().out
-
-
-def test_the_packaged_rule_is_not_installed_twice(monkeypatch, tmp_path):
-    monkeypatch.setattr(checks, "PACKAGED_RULE", tmp_path / "60-superflow.rules")
-    assert any("install" in command for command in checks._allow_keyboard())
-    (tmp_path / "60-superflow.rules").write_text("rule")
-    assert not any("install" in command for command in checks._allow_keyboard())

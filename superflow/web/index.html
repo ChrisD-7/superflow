@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SuperFlow Hub</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='8' fill='%230c3b33'/%3E%3Crect x='6' y='11' width='2.4' height='6' rx='1.2' fill='%23ffffff'/%3E%3Crect x='10.4' y='7' width='2.4' height='14' rx='1.2' fill='%23ffffff'/%3E%3Crect x='14.8' y='9' width='2.4' height='10' rx='1.2' fill='%23ffffff'/%3E%3Crect x='19.2' y='5' width='2.4' height='18' rx='1.2' fill='%23ffffff' opacity='0.88'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23111215'/%3E%3Cpath fill='%23F5F4F0' d='M51.05 16.0H81.88V50.22ZM18.42 36.09H18.12Q18.12 25.79 23.72 20.90Q29.32 16.0 40.96 16.0L81.88 65.66Q81.88 75.56 76.53 79.80Q71.33 83.95 59.54 83.95ZM18.27 49.58 47.95 84.0H18.27Z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -13,12 +13,9 @@
     <aside class="sidebar" aria-label="Primary Navigation">
       <div class="sidebar-header">
         <div class="brand">
-          <svg class="brand-logo" width="22" height="22" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-            <rect width="28" height="28" rx="7" fill="var(--brand-fill)"/>
-            <rect x="6" y="11" width="2.4" height="6" rx="1.2" fill="var(--brand-ink)"/>
-            <rect x="10.4" y="7" width="2.4" height="14" rx="1.2" fill="var(--brand-ink)"/>
-            <rect x="14.8" y="9" width="2.4" height="10" rx="1.2" fill="var(--brand-ink)"/>
-            <rect x="19.2" y="5" width="2.4" height="18" rx="1.2" fill="var(--brand-ink)" opacity="0.85"/>
+          <svg class="brand-logo" width="22" height="22" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+            <rect width="100" height="100" rx="22" fill="var(--brand-fill)"/>
+            <path fill="var(--brand-ink)" d="M51.05 16.0H81.88V50.22ZM18.42 36.09H18.12Q18.12 25.79 23.72 20.90Q29.32 16.0 40.96 16.0L81.88 65.66Q81.88 75.56 76.53 79.80Q71.33 83.95 59.54 83.95ZM18.27 49.58 47.95 84.0H18.27Z"/>
           </svg>
           <span class="brand-name">SuperFlow</span>
         </div>
@@ -486,6 +483,28 @@
 
                   <div class="setting-row">
                     <div class="setting-info">
+                      <label for="setting-meeting-system-audio" class="setting-label">Capture meeting system audio</label>
+                      <p class="setting-desc">Record other people from your speakers or headphones alongside your mic (labels You and Other).</p>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="setting-meeting-system-audio">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-meeting-diarize" class="setting-label">Identify multiple speakers</label>
+                      <p class="setting-desc">Separate voices in group calls and room meetings (Speaker 1, Speaker 2…) locally on CPU.</p>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="setting-meeting-diarize">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
                       <label for="setting-language" class="setting-label">Language</label>
                       <p class="setting-desc">Choose your language if you always speak the same one. The text gets better.</p>
                     </div>
@@ -606,6 +625,7 @@
                     </div>
                     <div class="toolbar-actions">
                       <span class="kbd-group" data-hotkey></span>
+                      <button class="btn btn-secondary" id="setting-hotkey-change-btn" type="button">Change</button>
                       <button class="btn btn-secondary" id="setting-hotkey-btn" type="button">Set up</button>
                     </div>
                   </div>
@@ -620,106 +640,8 @@
                       <span class="slider"></span>
                     </label>
                   </div>
-
-                  <div class="setting-row">
-                    <div class="setting-info">
-                      <span class="setting-label">Setup guide</span>
-                      <p class="setting-desc">See what SuperFlow still needs, and fix it in a few clicks.</p>
-                    </div>
-                    <button class="btn btn-secondary" id="setting-welcome-btn" type="button">Open</button>
-                  </div>
-
-                  <div class="setting-row">
-                    <div class="setting-info">
-                      <label for="setting-pill-hub" class="setting-label">Show the pill when the Hub is hidden</label>
-                      <p class="setting-desc">Minimize or close this window, and the pill opens on your screen.</p>
-                    </div>
-                    <label class="switch">
-                      <input type="checkbox" id="setting-pill-hub">
-                      <span class="slider"></span>
-                    </label>
-                  </div>
                 </div>
               </div>
-            </div>
-          </section>
-
-          <!-- WELCOME: the first start -->
-          <section class="page" id="page-welcome" data-page="welcome">
-            <div class="page-head">
-              <div>
-                <h1 class="page-title-serif">Welcome to SuperFlow</h1>
-                <p class="page-sub">Four steps, and you can dictate in any app. Everything stays on this computer.</p>
-              </div>
-            </div>
-
-            <ol class="welcome-steps">
-              <li class="hairline-card welcome-step" id="welcome-step-model">
-                <div class="welcome-step-head">
-                  <span class="welcome-number">1</span>
-                  <div class="setting-info">
-                    <span class="setting-label">Choose a speech model</span>
-                    <p class="setting-desc">The model turns your voice into text, on this computer. The recommended one suits most computers.</p>
-                  </div>
-                  <span class="badge" data-welcome-state></span>
-                </div>
-                <div class="models-list" id="welcome-model"></div>
-                <button class="btn btn-secondary btn-sm" id="welcome-all-models" type="button">See all models</button>
-              </li>
-
-              <li class="hairline-card welcome-step" id="welcome-step-typing">
-                <div class="welcome-step-head">
-                  <span class="welcome-number">2</span>
-                  <div class="setting-info">
-                    <span class="setting-label">Let SuperFlow write for you</span>
-                    <p class="setting-desc">SuperFlow pastes your words with a virtual keyboard. Your computer asks for your password once. No program can read your real keyboard through this.</p>
-                  </div>
-                  <span class="badge" data-welcome-state></span>
-                </div>
-                <div class="welcome-action">
-                  <button class="btn btn-primary" id="welcome-allow-typing" type="button">Allow</button>
-                  <div class="welcome-advice" id="welcome-typing-advice" hidden></div>
-                </div>
-              </li>
-
-              <li class="hairline-card welcome-step" id="welcome-step-hotkey">
-                <div class="welcome-step-head">
-                  <span class="welcome-number">3</span>
-                  <div class="setting-info">
-                    <span class="setting-label">Set a hotkey</span>
-                    <p class="setting-desc" id="welcome-hotkey-desc">Press it in any app to start a dictation, and again to finish it.</p>
-                  </div>
-                  <span class="badge" data-welcome-state></span>
-                </div>
-                <div class="welcome-action">
-                  <span class="kbd-group" data-hotkey></span>
-                  <button class="btn btn-primary" id="welcome-set-hotkey" type="button">Set hotkey</button>
-                </div>
-              </li>
-
-              <li class="hairline-card welcome-step" id="welcome-step-login">
-                <div class="welcome-step-head">
-                  <span class="welcome-number">4</span>
-                  <div class="setting-info">
-                    <label for="welcome-login" class="setting-label">Start when I log in</label>
-                    <p class="setting-desc">The pill is at the edge of your screen as soon as your desktop is.</p>
-                  </div>
-                  <label class="switch">
-                    <input type="checkbox" id="welcome-login">
-                    <span class="slider"></span>
-                  </label>
-                </div>
-              </li>
-            </ol>
-
-            <div class="hairline-card welcome-step" id="welcome-other" hidden>
-              <span class="micro-label">ALSO NEEDED</span>
-              <div id="welcome-other-list"></div>
-            </div>
-
-            <div class="welcome-finish">
-              <p class="setting-desc" id="welcome-finish-note"></p>
-              <button class="btn btn-primary" id="welcome-finish" type="button">Start dictating</button>
             </div>
           </section>
 

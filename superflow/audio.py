@@ -48,9 +48,10 @@ class Recorder:
     The file grows while the user talks, so nothing is lost if the app stops.
     """
 
-    def __init__(self, path: Path, source: str = ""):
+    def __init__(self, path: Path, source: str = "", capture_sink: bool = False):
         self.path = Path(path)
         self.source = source.strip()
+        self.capture_sink = capture_sink
         self._process: subprocess.Popen[bytes] | None = None
         self._errors = tempfile.TemporaryFile()
         self._started = 0.0
@@ -63,6 +64,8 @@ class Recorder:
         24.04 does not know that option, and stops without recording anything.
         """
         command = ["pw-record", "--format", "s16", "--rate", str(RATE), "--channels", "1"]
+        if self.capture_sink:
+            command += ["-P", "stream.capture.sink=true"]
         if self.source:
             command += ["--target", self.source]
         return [*command, str(self.path)]
@@ -286,6 +289,41 @@ def _read_with_ffmpeg(path: Path) -> np.ndarray:
         log.error("ffmpeg could not read %s: %s", path, result.stderr.decode(errors="replace").strip())
         raise AudioError(f"{path.name} is not a sound file that SuperFlow can open.")
     return np.frombuffer(result.stdout, dtype="<i2")
+
+
+def read_audio_slice(path: Path, start_sample: int = 0) -> tuple[np.ndarray, int]:
+    """Read new 16 kHz mono samples from a growing WAV file starting at `start_sample`."""
+    path = Path(path)
+    try:
+        kind, channels, rate, bits, data_offset, _ = _wav_layout(path)
+        file_size = path.stat().st_size
+    except (OSError, NoSound):
+        return np.zeros(0, dtype="<i2"), start_sample
+    if (kind, channels, rate, bits) != (1, 1, RATE, 16):
+        try:
+            full = _read_wav(path)
+        except (OSError, AudioError):
+            return np.zeros(0, dtype="<i2"), start_sample
+        total = int(full.size)
+        if total <= start_sample:
+            return np.zeros(0, dtype="<i2"), total
+        return np.asarray(full[start_sample:], dtype="<i2").copy(), total
+    available_bytes = max(0, file_size - data_offset)
+    total_samples = available_bytes // 2
+    if total_samples <= start_sample:
+        return np.zeros(0, dtype="<i2"), total_samples
+    to_read = (total_samples - start_sample) * 2
+    try:
+        with path.open("rb") as file:
+            file.seek(data_offset + start_sample * 2)
+            raw = file.read(to_read)
+    except OSError:
+        return np.zeros(0, dtype="<i2"), start_sample
+    actual = len(raw) // 2
+    if actual <= 0:
+        return np.zeros(0, dtype="<i2"), start_sample
+    samples = np.frombuffer(raw[: actual * 2], dtype="<i2").copy()
+    return samples, start_sample + actual
 
 
 # --------------------------------------------------------------------------
