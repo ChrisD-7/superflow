@@ -143,6 +143,87 @@ class Recorder:
         return self.path
 
 
+def choose_mic_return(current_source: str, preferred_source: str, available_ids: set[str]) -> str | None:
+    """Return the preferred mic ID to switch back to once it is reconnected."""
+    if current_source or not preferred_source:
+        return None
+    return preferred_source if preferred_source in available_ids else None
+
+
+def append_wav(dest: Path, part: Path, gap_seconds: float = 0.0) -> None:
+    """Safely append PCM frames from `part` onto `dest` and update WAV header sizes.
+
+    Uses `_wav_layout` to respect arbitrary header chunks, streams in 64 KiB chunks,
+    optionally inserts `gap_seconds` of silence frames between segments, and unlinks
+    `part` only after `dest` has been flushed and its headers updated.
+    """
+    chunk_size = 65_536
+    if not part.exists():
+        return
+    try:
+        p_kind, p_channels, p_rate, p_bits, p_offset, p_size = _wav_layout(part)
+        part_file_size = part.stat().st_size
+    except (OSError, NoSound):
+        part.unlink(missing_ok=True)
+        return
+    part_available = max(0, part_file_size - p_offset)
+    part_bytes = min(p_size, part_available) if p_size else part_available
+    frame_bytes = max(1, (p_bits // 8) * p_channels)
+    part_bytes -= part_bytes % frame_bytes
+    if part_bytes <= 0:
+        part.unlink(missing_ok=True)
+        return
+
+    dest_has_pcm = False
+    d_offset = 44
+    d_rate, d_channels, d_bits = p_rate, p_channels, p_bits
+    if dest.exists():
+        try:
+            d_kind, d_channels, d_rate, d_bits, d_offset, _ = _wav_layout(dest)
+            dest_has_pcm = (
+                (d_kind, d_channels, d_rate, d_bits) == (p_kind, p_channels, p_rate, p_bits)
+                and dest.stat().st_size > d_offset
+            )
+        except (OSError, NoSound):
+            dest_has_pcm = False
+
+    if not dest_has_pcm:
+        shutil.move(str(part), str(dest))
+        return
+
+    with part.open("rb") as src, dest.open("r+b") as dst:
+        dst.seek(0, 2)
+        if gap_seconds > 0.0:
+            pad_frames = round(gap_seconds * d_rate)
+            pad_bytes = pad_frames * frame_bytes
+            silence_byte = b"\x80" if d_bits == 8 else b"\x00"
+            pad_chunk = silence_byte * min(chunk_size, pad_bytes)
+            remaining_pad = pad_bytes
+            while remaining_pad > 0:
+                to_write = min(len(pad_chunk), remaining_pad)
+                dst.write(pad_chunk[:to_write])
+                remaining_pad -= to_write
+
+        src.seek(p_offset)
+        remaining = part_bytes
+        while remaining > 0:
+            buf = src.read(min(chunk_size, remaining))
+            if not buf:
+                break
+            dst.write(buf)
+            remaining -= len(buf)
+
+        total_size = dst.tell()
+        data_size = max(0, total_size - d_offset)
+        dst.seek(4)
+        dst.write(struct.pack("<I", min(0xFFFFFFFF, max(0, total_size - 8))))
+        dst.seek(d_offset - 4)
+        dst.write(struct.pack("<I", min(0xFFFFFFFF, data_size)))
+        dst.flush()
+
+    part.unlink(missing_ok=True)
+
+
 def microphones() -> list[dict[str, str]]:
     """Return the microphones to offer, starting with the system's own choice.
 

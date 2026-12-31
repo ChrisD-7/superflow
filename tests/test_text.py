@@ -117,3 +117,30 @@ def test_snippets_inside_a_sentence():
 def test_special_characters_in_words_are_written_as_they_are():
     assert clean("path", snippets={"path": r"C:\new\1"}) == r"C:\new\1"
     assert clean("use path now", replacements={"path": r"\g<0>\1"}) == r"Use \g<0>\1 now."
+
+
+def test_split_and_fuzzy_custom_vocabulary_and_non_reentrant_replacement():
+    words = {"posthog": "PostHog", "openai": "OpenAI", "frigate": "Frigate", "a": "b", "b": "c"}
+    assert clean("we use post hog and open-ai daily", replacements=words) == "We use PostHog and OpenAI daily."
+    assert clean("check frigat and posthod today", replacements=words) == "Check Frigate and PostHog today."
+    # Non-re-entrant: "a" -> "b" must not be chained into "c".
+    assert clean("say a", replacements=words) == "Say b."
+    # Email/domain dot-adjacent tokens are not rewritten.
+    assert clean("visit posthog.com now", replacements=words) == "Visit posthog.com now."
+
+
+def test_quoted_spans_asides_stutters_and_looks_english():
+    assert clean('He said "um, I I think" yesterday.') == 'He said "um, I I think" yesterday.'
+    assert clean("The cake was, you know, fine.") == "The cake was fine."
+    assert clean("You know, it works.") == "It works."
+    assert clean("The garden, you know?") == "The garden."
+    assert clean("It was, like, wow.") == "It was, like, wow."
+    assert clean("There were like, five of them.") == "There were like, five of them."
+    assert clean("Like, we should go.") == "We should go."
+    assert clean("I I think in the in the morning.") == "I think in the morning."
+    # Legitimate doubled grammar stays intact.
+    assert clean("I know that that had had an effect.") == "I know that that had had an effect."
+    # Empty language with German text does not strip "um" (looks_english is False).
+    assert clean("Wir treffen uns um acht Uhr", "") == "Wir treffen uns um acht Uhr"
+    # Empty language with English text strips English "um".
+    assert clean("I think um we are ready", "") == "I think we are ready"

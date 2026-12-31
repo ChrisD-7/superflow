@@ -122,6 +122,13 @@ def cmd_transcribe(args) -> int:
     return 0
 
 
+def cmd_mcp(_args) -> int:
+    """Run the opt-in, read-only local MCP server over stdio."""
+    from . import mcp_server
+
+    return mcp_server.serve_stdio()
+
+
 def cmd_doctor(_args) -> int:
     """Check everything that SuperFlow needs."""
     from .checks import check_everything, our_command, report
@@ -259,6 +266,7 @@ def parser() -> argparse.ArgumentParser:
         ("status", cmd_status, "Show what SuperFlow is doing, as JSON"),
         ("quit", cmd_simple, "End SuperFlow"),
         ("doctor", cmd_doctor, "Check what SuperFlow needs"),
+        ("mcp", cmd_mcp, "Run the opt-in read-only local MCP server over stdio"),
         ("uninstall", cmd_uninstall, "Remove SuperFlow from the desktop. Your words stay"),
     ):
         sub.add_parser(name, help=help_text).set_defaults(func=fn)

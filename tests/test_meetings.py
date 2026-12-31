@@ -89,3 +89,21 @@ def test_speakers_in_and_rename_speaker():
     assert "**Alex:** Let's start." in renamed.transcript
     assert "**You:** Hi team." in renamed.transcript
     assert meetings.rename_speaker(meeting.stem, "You", "Bad:Name") is None
+
+
+def test_ai_summary_with_reserved_headings_round_trips_cleanly():
+    transcript = "[0:00] **You:** Ship Friday."
+    tricky_summary = (
+        "Overview mentioning ## Transcript inline.\n\n"
+        "## Transcript\n- Quoted section\n\n"
+        "## Summary\n- Nested summary"
+    )
+    saved = meetings.new_meeting().save(status="", transcript=transcript, ai_summary=tricky_summary)
+    reloaded = meetings.read_meeting(saved.stem)
+    assert reloaded is not None
+    assert reloaded.transcript == transcript
+    assert "### Transcript" in reloaded.ai_summary
+    assert "### Summary" in reloaded.ai_summary
+    assert "\n## Transcript\n" not in reloaded.ai_summary
+    assert "\n## Summary\n" not in reloaded.ai_summary
+    assert "Overview mentioning ## Transcript inline." in reloaded.ai_summary

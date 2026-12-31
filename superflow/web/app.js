@@ -242,7 +242,7 @@
       } else if (page === "scratchpad") {
         await loadScratchpad();
       } else if (page === "settings") {
-        await Promise.all([loadModels(), loadAudioSources(), loadConfig(), loadDesktop()]);
+        await Promise.all([loadModels(), loadAudioSources(), loadConfig(), loadDesktop(), loadLlmStatus()]);
       }
     } catch (err) {
       console.error(`Error loading ${page}:`, err);
@@ -580,6 +580,15 @@
             .join("")}</div>`
         : "";
 
+    const summaryHtml =
+      !recording && !waiting && (detail.ai_summary || "").trim()
+        ? `<div class="ai-summary-card"><span class="micro-label">SUMMARY</span><div class="markdown-body">${renderMarkdown(detail.ai_summary)}</div></div>`
+        : "";
+    const summarizeBtn =
+      !recording && !waiting && (detail.transcript || "").trim()
+        ? `<button class="btn btn-secondary" id="btn-summarize-meeting" type="button">${(detail.ai_summary || "").trim() ? "Re-summarize" : "Summarize"}</button>`
+        : "";
+
     el.innerHTML = `
       <div class="meeting-detail-header">
         <div>
@@ -593,14 +602,34 @@
           ${speakersHtml}
         </div>
         <div class="toolbar-actions">
+          ${summarizeBtn}
           <button class="icon-btn" id="meeting-copy-btn" type="button" title="Copy note" aria-label="Copy note">${ICON_COPY}</button>
           <button class="icon-btn icon-btn-danger" id="meeting-delete-btn" type="button" ${recording ? "hidden" : ""} title="Delete meeting" aria-label="Delete meeting">${ICON_TRASH}</button>
         </div>
       </div>
       ${audioHtml}
+      ${summaryHtml}
       <div class="markdown-body">${body}</div>`;
     if (state.app) renderMeetingProgress(state.app);
 
+    $("#btn-summarize-meeting")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Summarizing…";
+      try {
+        const res = await api(`/api/meetings/${encodeURIComponent(detail.stem)}/summarize`, { method: "POST" });
+        if (res?.meeting && state.selectedMeetingStem === detail.stem) renderMeetingDetail(res.meeting);
+        showToast(res?.model ? `Summarized with ${res.model}` : "Summary saved");
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (btn.isConnected) {
+          btn.disabled = false;
+          btn.textContent = label;
+        }
+      }
+    });
     $("#meeting-copy-btn").addEventListener("click", () => copyText(detail.markdown, "Meeting note copied"));
     el.querySelectorAll(".speaker-rename-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -1062,12 +1091,25 @@
     if (state.modelsData) fillModelSettings(state.modelsData);
     if ($("#setting-mic")) $("#setting-mic").value = cfg.input_source || "";
     if ($("#setting-device")) $("#setting-device").value = cfg.device || "auto";
+    if ($("#setting-polish-mode")) $("#setting-polish-mode").value = cfg.polish_mode || "off";
+    const llmUrl = $("#setting-llm-url");
+    if (llmUrl && document.activeElement !== llmUrl) llmUrl.value = cfg.llm_url || "http://127.0.0.1:11434";
+    const llmModel = $("#setting-llm-model");
+    if (llmModel && cfg.llm_model) {
+      if (![...llmModel.options].some((o) => o.value === cfg.llm_model)) {
+        llmModel.add(new Option(cfg.llm_model, cfg.llm_model));
+      }
+      llmModel.value = cfg.llm_model;
+    }
     if ($("#setting-insert-mode")) $("#setting-insert-mode").value = cfg.insert_mode || "auto";
     const name = $("#setting-user-name");
     if (document.activeElement !== name) name.value = cfg.user_name || ""; // The user may be typing.
     $("#setting-insert").checked = cfg.insert_text !== false;
     $("#setting-meeting-system-audio").checked = cfg.meeting_system_audio !== false;
     $("#setting-meeting-diarize").checked = Boolean(cfg.meeting_diarize);
+    if ($("#setting-meeting-call-detect")) $("#setting-meeting-call-detect").checked = Boolean(cfg.meeting_call_detect);
+    if ($("#setting-meeting-auto-stop")) $("#setting-meeting-auto-stop").checked = cfg.meeting_auto_stop !== false;
+    if ($("#setting-mcp-enabled")) $("#setting-mcp-enabled").checked = Boolean(cfg.mcp_enabled);
     $("#setting-fillers").checked = Boolean(cfg.remove_fillers);
     $("#setting-punctuation").checked = Boolean(cfg.spoken_punctuation);
     const keep = String(cfg.keep_days ?? "");
@@ -1085,9 +1127,66 @@
       });
       state.config = res?.config || res;
       showToast("Settings saved");
+      return true;
     } catch (err) {
       console.error("Update config error:", err);
       showToast(err.message);
+      return false;
+    }
+  }
+
+  async function loadLlmStatus() {
+    const badge = $("#llm-status-badge");
+    const note = $("#llm-status-note");
+    const sel = $("#setting-llm-model");
+    if (!badge || !sel) return;
+    try {
+      const info = await api("/api/llm/status");
+      const current = info.selected_model || state.config?.llm_model || "qwen3:0.6b";
+      const list = Array.isArray(info.models) ? info.models : [];
+      const options = [...new Set([current, ...list].filter(Boolean))];
+      sel.innerHTML = "";
+      options.forEach((name) => sel.add(new Option(name, name)));
+      sel.value = current;
+      if (info.available) {
+        badge.textContent = "Connected";
+        badge.classList.add("meta-chip-ok");
+        const autoNote =
+          info.resolved_model && info.resolved_model !== current
+            ? ` Using installed ${info.resolved_model}.`
+            : "";
+        if (note) note.textContent = `Connected to ${info.url} (${list.length} local models).${autoNote}`;
+      } else {
+        badge.textContent = "Offline";
+        badge.classList.remove("meta-chip-ok");
+        if (note) note.textContent = info.error || "Offline — run 'ollama serve' to enable local AI features.";
+      }
+    } catch (err) {
+      badge.textContent = "Offline";
+      badge.classList.remove("meta-chip-ok");
+      if (note) note.textContent = err.message || "Could not check local AI server.";
+    }
+  }
+
+  async function generateAiInsights() {
+    const btn = $("#btn-generate-insights");
+    const body = $("#insights-ai-body");
+    const meta = $("#insights-ai-meta");
+    if (!btn || !body) return;
+    btn.disabled = true;
+    const oldLabel = btn.textContent;
+    btn.textContent = "Analyzing…";
+    try {
+      const res = await api("/api/insights/generate", { method: "POST" });
+      body.innerHTML = renderMarkdown(res.insights || "");
+      body.hidden = false;
+      if (meta) meta.textContent = `Based on ${res.count} recent dictations · ${res.model}`;
+      showToast("AI insights ready");
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = oldLabel;
     }
   }
 
@@ -1374,8 +1473,28 @@
     $("#setting-meeting-diarize")?.addEventListener("change", (e) =>
       updateConfig({ meeting_diarize: e.target.checked })
     );
+    $("#setting-meeting-call-detect")?.addEventListener("change", (e) =>
+      updateConfig({ meeting_call_detect: e.target.checked })
+    );
+    $("#setting-meeting-auto-stop")?.addEventListener("change", (e) =>
+      updateConfig({ meeting_auto_stop: e.target.checked })
+    );
+    $("#setting-mcp-enabled")?.addEventListener("change", (e) =>
+      updateConfig({ mcp_enabled: e.target.checked })
+    );
     $("#setting-language")?.addEventListener("change", (e) => updateConfig({ language: e.target.value }));
     $("#setting-device")?.addEventListener("change", (e) => updateConfig({ device: e.target.value }));
+    $("#setting-polish-mode")?.addEventListener("change", (e) => updateConfig({ polish_mode: e.target.value }));
+    $("#setting-llm-model")?.addEventListener("change", (e) => updateConfig({ llm_model: e.target.value }));
+    $("#setting-llm-url")?.addEventListener("change", async (e) => {
+      const ok = await updateConfig({ llm_url: e.target.value.trim() });
+      if (!ok) {
+        e.target.value = state.config?.llm_url || "http://127.0.0.1:11434";
+        return;
+      }
+      await loadLlmStatus();
+    });
+    $("#btn-generate-insights")?.addEventListener("click", generateAiInsights);
     $("#setting-insert-mode")?.addEventListener("change", (e) => updateConfig({ insert_mode: e.target.value }));
     $("#setting-user-name")?.addEventListener("change", (e) => updateConfig({ user_name: e.target.value.trim() }));
     $("#setting-insert").addEventListener("change", (e) => updateConfig({ insert_text: e.target.checked }));

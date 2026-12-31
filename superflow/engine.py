@@ -21,11 +21,23 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import settings
-from .audio import RATE, AudioError, NoSound, Recorder, read_audio, read_audio_slice, split_at_pauses
+from . import call_detect, call_speakers, echo, settings
+from .audio import (
+    RATE,
+    AudioError,
+    NoSound,
+    Recorder,
+    append_wav,
+    choose_mic_return,
+    microphones,
+    read_audio,
+    read_audio_slice,
+    split_at_pauses,
+)
 from .desktop import hotkey
 from .history import History, count_words
 from .insert import InsertError, insert
+from .llm import polish_text
 from .meetings import WAITING, Meeting, new_meeting, read_meeting, unfinished_meetings
 from .paths import data_dir, private_folder
 from .speech import diarize, store
@@ -43,6 +55,7 @@ LOOK_EVERY = 0.1  # Seconds between two looks at a running recording.
 MOST_NAMES = 40  # Names from the dictionary that the model is told about.
 ROLLING_INTERVAL = 5.0  # Seconds between rolling background checks during a meeting.
 ROLLING_MIN_SECONDS = 30.0  # Minimum new audio before transcribing a live meeting chunk.
+MIC_RETURN_POLL = 5.0  # Seconds between preferred-mic reconnection polls while on fallback.
 
 # What the dictation is doing.
 IDLE, RECORDING, TRANSCRIBING, WRITING = "idle", "recording", "transcribing", "writing"
@@ -82,8 +95,15 @@ class Engine:
         self._meeting_rolling_stop: threading.Event | None = None
         self._meeting_rolling_thread: threading.Thread | None = None
         self._meeting_live: dict[str, Any] | None = None
+        self._meeting_speaker_watcher: call_speakers.CallSpeakerWatcher | None = None
+        self._meeting_preferred_source = ""
+        self._meeting_started = 0.0
+        self._meeting_session = 0
+        self._meeting_audio_segments: list[tuple[Path, float]] = []
         self._meeting_progress: float | None = None  # From 0 to 1 while a meeting becomes text.
         self._queued_meetings: set[str] = set()
+        self._call_monitor = call_detect.CallMonitor()
+        self._call_monitor_lock = threading.Lock()
 
         self._closing = threading.Event()
         self._no_dictation = threading.Event()  # A meeting waits for this before each piece.
@@ -99,6 +119,7 @@ class Engine:
         threading.Thread(target=self._look_after, daemon=True, name="engine").start()
         self._load_model()
         threading.Thread(target=self.look_up_hotkey, daemon=True, name="hotkey").start()
+        threading.Thread(target=self._watch_calls, daemon=True, name="call-detect").start()
 
     def look_up_hotkey(self) -> None:
         """Ask the desktop which hotkey is set. The user can change it in the system settings, too."""
@@ -126,14 +147,20 @@ class Engine:
         self._no_dictation.set()
         if self._meeting_rolling_stop:
             self._meeting_rolling_stop.set()
+        if self._meeting_speaker_watcher:
+            self._meeting_speaker_watcher.stop()
         with self._commands:
             for recorder in (self._recorder, self._meeting_recorder, self._meeting_system_recorder):
                 if recorder:
                     recorder.stop()
             if self._meeting:
+                _merge_meeting_segments(self._meeting, self._meeting_audio_segments)
                 self._meeting.save(status=WAITING)
             self._recorder = self._meeting_recorder = self._meeting_system_recorder = self._meeting = None
             self._meeting_rolling_stop = self._meeting_rolling_thread = self._meeting_live = None
+            self._meeting_speaker_watcher = None
+            self._meeting_started = 0.0
+            self._meeting_audio_segments = []
         self._update()  # Wakes everybody who watches, so they can end too.
         self._speech.close()
         self._dictations.shutdown(cancel_futures=True)
@@ -173,7 +200,11 @@ class Engine:
                 "notices": list(self._notices),
                 "unfinished": unfinished,  # Dictations that are recorded, but have no text yet.
                 "meeting": "recording" if meeting else "transcribing" if self._meeting_progress is not None else IDLE,
-                "meeting_seconds": round(meeting.seconds, 1) if meeting else 0,
+                "meeting_seconds": round(
+                    (time.monotonic() - self._meeting_started) if self._meeting_started else meeting.seconds, 1
+                )
+                if meeting
+                else 0,
                 "meeting_progress": self._meeting_progress,
                 "model": speech.model.id,
                 "model_name": speech.model.name,
@@ -457,6 +488,12 @@ class Engine:
         with self._speech_in_use() as speech:
             heard = speech.hear(read_audio(path), chosen["language"], names, keep_going)
         text = clean_text(heard.text, chosen, heard.language)
+        if chosen.get("polish_mode", "off") != "off" and not _is_whole_snippet(heard.text, chosen["snippets"]):
+            if not keep_going():
+                raise Stopped
+            text = polish_text(text, chosen)
+            if not keep_going():
+                raise Stopped
         with self._commands:
             if not keep_going():
                 raise Stopped
@@ -535,6 +572,9 @@ class Engine:
             except AudioError as error:
                 log.warning("Could not record system audio for %s: %s", meeting.stem, error)
                 meeting.system_audio.unlink(missing_ok=True)
+        timeline = call_speakers.SpeakerTimeline()
+        speaker_watcher = call_speakers.CallSpeakerWatcher(timeline, time.monotonic())
+        speaker_watcher.start()
         stop_event = threading.Event()
         live: dict[str, Any] = {
             "mic_cursor": 0,
@@ -542,15 +582,24 @@ class Engine:
             "pieces": [],
             "languages": [],
             "dual": sys_recorder is not None,
+            "speaker_timeline": timeline,
         }
+        with self._call_monitor_lock:
+            self._call_monitor.reset_meeting()
+        self._meeting_preferred_source = self._settings["input_source"]
+        self._meeting_started = time.monotonic()
+        self._meeting_session += 1
+        session_id = self._meeting_session
+        self._meeting_audio_segments = []
         self._meeting_system_recorder = sys_recorder
         self._meeting_rolling_stop = stop_event
         self._meeting_live = live
+        self._meeting_speaker_watcher = speaker_watcher
         self._update("meetings", meeting=meeting, meeting_recorder=recorder)
         threading.Thread(target=self._watch_meeting, args=(recorder,), daemon=True, name="watch").start()
         rolling = threading.Thread(
             target=self._rolling_transcribe_meeting,
-            args=(meeting, recorder, stop_event, live),
+            args=(meeting, session_id, stop_event, live),
             daemon=True,
             name="meeting-rolling",
         )
@@ -560,12 +609,17 @@ class Engine:
     def _rolling_transcribe_meeting(
         self,
         meeting: Meeting,
-        recorder: Recorder,
+        session_id: int,
         stop_event: threading.Event,
         live: dict[str, Any],
     ) -> None:
         while not stop_event.wait(ROLLING_INTERVAL):
-            if self.closed or not meeting.note.exists() or self._meeting_recorder is not recorder:
+            if (
+                self.closed
+                or not meeting.note.exists()
+                or self._meeting_session != session_id
+                or self._meeting_recorder is None
+            ):
                 return
             self._no_dictation.wait()
             if self.closed or stop_event.is_set() or not meeting.note.exists():
@@ -580,15 +634,27 @@ class Engine:
             except Exception:
                 log.exception("Rolling meeting transcription failed for %s", meeting.stem)
                 continue
-            if added and meeting.note.exists() and self._meeting_recorder is recorder and not stop_event.is_set():
+            if (
+                added
+                and meeting.note.exists()
+                and self._meeting_session == session_id
+                and self._meeting_recorder is not None
+                and not stop_event.is_set()
+            ):
                 chosen = self._settings | {"snippets": {}, "spoken_punctuation": False}
                 lang = _most_common(live["languages"])
                 transcript = _format_meeting_pieces(
                     live["pieces"], lambda text, cfg=chosen, code=lang: clean_text(text, cfg, code)
                 )
                 with self._commands:
-                    if self._meeting_recorder is recorder and not stop_event.is_set() and meeting.note.exists():
-                        updated = meeting.save(status=RECORDING, transcript=transcript, duration=recorder.seconds)
+                    if (
+                        self._meeting_session == session_id
+                        and self._meeting_recorder is not None
+                        and not stop_event.is_set()
+                        and meeting.note.exists()
+                    ):
+                        elapsed = time.monotonic() - self._meeting_started if self._meeting_started else 0.0
+                        updated = meeting.save(status=RECORDING, transcript=transcript, duration=elapsed)
                         self._update("meetings", meeting=updated)
 
     def _transcribe_live_chunks(
@@ -630,19 +696,123 @@ class Engine:
                 live["languages"].append(heard.language)
         return added
 
+    def _watch_calls(self) -> None:
+        last_check = time.monotonic()
+        while not self._closing.wait(1.5 if self._meeting_recorder else 3.0):
+            now = time.monotonic()
+            dt = now - last_check
+            last_check = now
+            if not self._settings.get("meeting_call_detect", False):
+                continue
+            ignore_pids: set[int] = set()
+            for rec in (self._recorder, self._meeting_recorder, self._meeting_system_recorder):
+                proc = getattr(rec, "_process", None)
+                if proc is not None and proc.pid:
+                    ignore_pids.add(int(proc.pid))
+            apps = call_detect.active_mic_apps(ignore_pids=ignore_pids)
+            recording = self._meeting_recorder is not None
+            if not recording:
+                with self._call_monitor_lock:
+                    offer = self._call_monitor.offer_for(apps, recording=False)
+                if offer:
+                    self.tell(f"{offer} call detected — click Meet on the pill to record.")
+                continue
+            if not self._settings.get("meeting_auto_stop", True):
+                continue
+            mic_rec = self._meeting_recorder
+            sys_rec = self._meeting_system_recorder
+            mic_lvl = mic_rec.level() if mic_rec else 0.0
+            sys_lvl = sys_rec.level() if sys_rec else 0.0
+            is_silent = max(mic_lvl, sys_lvl) < SILENCE
+            with self._call_monitor_lock:
+                should_stop = self._call_monitor.update_recording(apps, dt, is_silent=is_silent)
+            if should_stop:
+                with self._commands:
+                    if self._meeting_recorder is mic_rec and mic_rec is not None:
+                        self.tell("Call ended — meeting recording stopped.")
+                        self._stop_meeting()
+
+    def _switch_meeting_mic(
+        self,
+        meeting: Meeting,
+        current: Recorder,
+        target_source: str,
+        label: str,
+        gap_seconds: float = 0.0,
+    ) -> Recorder | None:
+        with self._commands:
+            if self._meeting is not meeting or self._meeting_recorder is not current:
+                return None
+            part_path = meeting.audio.with_name(f"{meeting.stem}.part-{len(self._meeting_audio_segments) + 1}.wav")
+        replacement = Recorder(part_path, target_source)
+        try:
+            replacement.start()
+        except AudioError as error:
+            part_path.unlink(missing_ok=True)
+            log.warning("Could not switch meeting mic to %s: %s", label, error)
+            return None
+        with self._commands:
+            if self._meeting is not meeting or self._meeting_recorder is not current:
+                try:
+                    replacement.stop()
+                except Exception:
+                    log.debug("Could not stop aborted replacement recorder", exc_info=True)
+                part_path.unlink(missing_ok=True)
+                return None
+            current.stop()
+            self._meeting_audio_segments.append((part_path, max(0.0, gap_seconds)))
+            self._meeting_recorder = replacement
+            self._update("meetings", meeting_recorder=replacement)
+        self.tell(f"Switched meeting mic to {label}.")
+        return replacement
+
     def _watch_meeting(self, recorder: Recorder) -> None:
         warned = False
-        while self._meeting_recorder is recorder and not self._closing.wait(1):
+        active = recorder
+        last_mic_probe = 0.0
+        while self._meeting_recorder is active and not self._closing.wait(1):
             self._update()  # The clock moves on.
-            # The meeting goes on, because PipeWire continues as soon as there is a microphone again.
-            gone = recorder.without_sound() > MICROPHONE_GONE
+            meeting = self._meeting
+            preferred = self._meeting_preferred_source
+            silence_gap = active.without_sound()
+            gone = silence_gap > MICROPHONE_GONE
+            if gone and active.source and meeting is not None:
+                try:
+                    available = {m["id"] for m in microphones()}
+                except (OSError, RuntimeError, ValueError):
+                    available = set()
+                real_available = available - {""}
+                if real_available and active.source not in real_available:
+                    switched = self._switch_meeting_mic(
+                        meeting, active, "", "system default", gap_seconds=silence_gap
+                    )
+                    if switched is not None:
+                        active = switched
+                        warned = False
+                        last_mic_probe = time.monotonic()
+                        continue
+            elif not active.source and preferred and meeting is not None:
+                now = time.monotonic()
+                if now - last_mic_probe >= MIC_RETURN_POLL:
+                    last_mic_probe = now
+                    try:
+                        available = {m["id"] for m in microphones()}
+                    except (OSError, RuntimeError, ValueError):
+                        available = set()
+                    back = choose_mic_return(active.source, preferred, available - {""})
+                    if back:
+                        switched = self._switch_meeting_mic(meeting, active, back, "preferred microphone")
+                        if switched is not None:
+                            active = switched
+                            warned = False
+                            continue
             if gone and not warned:
                 self.tell("The meeting hears nothing. Please connect a microphone.", problem=True)
             warned = gone
-            if problem := recorder.problem():
+            if problem := active.problem():
                 self.tell(f"{problem} The meeting is saved up to here.", problem=True)
                 with self._commands:
-                    if self._meeting_recorder is recorder:
+                    if self._meeting_recorder is active:
                         self._stop_meeting()
 
     def _stop_meeting(self) -> None:
@@ -652,17 +822,32 @@ class Engine:
             self._meeting_rolling_thread,
             self._meeting_live,
         )
+        speaker_watcher = self._meeting_speaker_watcher
+        segments = list(self._meeting_audio_segments)
         assert recorder and meeting
         if stop_event:
             stop_event.set()
-        seconds = recorder.seconds
+        if speaker_watcher:
+            speaker_watcher.stop()
+        seconds = time.monotonic() - self._meeting_started if self._meeting_started else recorder.seconds
         self._meeting_system_recorder = None
         self._meeting_rolling_stop = None
         self._meeting_rolling_thread = None
         self._meeting_live = None
+        self._meeting_speaker_watcher = None
+        self._meeting_started = 0.0
+        self._meeting_audio_segments = []
+        with self._call_monitor_lock:
+            self._call_monitor.reset_meeting()
         self._update(meeting=None, meeting_recorder=None, meeting_progress=0.0)
         self._queue_meeting(
-            meeting, recorder, seconds, sys_recorder=sys_recorder, rolling_thread=rolling_thread, live=live
+            meeting,
+            recorder,
+            seconds,
+            sys_recorder=sys_recorder,
+            rolling_thread=rolling_thread,
+            live=live,
+            segments=segments,
         )
 
     def retry_meeting(self, stem: str) -> None:
@@ -683,6 +868,7 @@ class Engine:
         sys_recorder: Recorder | None = None,
         rolling_thread: threading.Thread | None = None,
         live: dict[str, Any] | None = None,
+        segments: list[tuple[Path, float]] | None = None,
     ) -> None:
         if meeting.stem in self._queued_meetings:
             return
@@ -694,6 +880,7 @@ class Engine:
             try:
                 if recorder:
                     recorder.stop()
+                _merge_meeting_segments(meeting, segments)
                 if sys_recorder:
                     try:
                         sys_recorder.stop()
@@ -727,6 +914,7 @@ class Engine:
 
     def _transcribe_meeting(self, meeting: Meeting, live: dict[str, Any] | None = None) -> None:
         """Turn a recording into a note. If it fails, the note says why, and the recording stays."""
+        _merge_meeting_segments(meeting)
         chosen = self._settings | {"snippets": {}, "spoken_punctuation": False}
         dual = meeting.system_audio.exists() and meeting.system_audio.stat().st_size > 44
         pieces: list[tuple[float, str, str]] = list(live["pieces"]) if live else []
@@ -859,6 +1047,18 @@ class Engine:
             return
         if not meeting.note.exists():
             return  # It was deleted meanwhile, and must not come back.
+        if dual and meeting.audio.exists() and meeting.system_audio.exists():
+            try:
+                me_audio = read_audio(meeting.audio)
+                them_audio = read_audio(meeting.system_audio)
+                report = echo.detect_echo(me_audio, them_audio, rate=RATE)
+                if report.has_echo:
+                    pieces = echo.drop_echo_pieces(pieces, report)
+            except AudioError:
+                pass
+        timeline = live.get("speaker_timeline") if live else None
+        if timeline is not None:
+            pieces = timeline.label_pieces(pieces)
         language = _most_common(languages)
         meeting.save(
             status="",
@@ -916,6 +1116,32 @@ class Engine:
     def move_pill(self, screen: int, height: int | None = None, x: int | None = None) -> None:
         """Move the pill to a screen, counted from 1, and to (x, height). None resets x to right edge."""
         self.change_settings({"edge_monitor": screen, "edge_y": height, "edge_x": x})
+
+
+def _is_whole_snippet(heard: str, snippets: dict[str, str]) -> bool:
+    if not snippets:
+        return False
+    key = " ".join(heard.lower().split()).strip(" .,;:?!…。、")
+    return any(" ".join(spoken.lower().split()).strip(" .,;:?!…。、") == key for spoken in snippets)
+
+
+def _merge_meeting_segments(meeting: Meeting, segments: list[tuple[Path, float]] | None = None) -> None:
+    """Append recorded and any orphaned `*.part-*.wav` segments onto `meeting.audio`."""
+    seen: set[Path] = set()
+    for seg, gap in segments or []:
+        seen.add(seg)
+        append_wav(meeting.audio, seg, gap_seconds=gap)
+    if not meeting.audio.parent.exists():
+        return
+
+    def _part_num(path: Path) -> int:
+        tail = path.stem.rsplit(".part-", 1)[-1]
+        return int(tail) if tail.isdigit() else 0
+
+    orphans = sorted(meeting.audio.parent.glob(f"{meeting.stem}.part-*.wav"), key=_part_num)
+    for orphan in orphans:
+        if orphan not in seen:
+            append_wav(meeting.audio, orphan)
 
 
 def _most_common(languages: list[str]) -> str:

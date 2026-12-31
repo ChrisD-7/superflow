@@ -371,3 +371,44 @@ def test_rename_meeting_speaker(hub):
     assert "**Alex:** Hey there." in res.json["meeting"]["transcript"]
     bad = hub("POST", f"{path}/rename-speaker", {"from": "You", "to": "Bad:Name"})
     assert bad.status == 400
+
+
+def test_summarize_meeting_preserves_concurrent_rename_and_handles_delete_and_waiting(hub):
+    from superflow.errors import UserError
+
+    waiting = meetings.new_meeting().save(status=meetings.WAITING, transcript="Partial")
+    assert hub("POST", f"/api/meetings/{waiting.stem}/summarize").status == 409
+
+    meeting = meetings.new_meeting().save(
+        status="",
+        transcript="[0:00] **Speaker 1:** Launch Friday.",
+    )
+
+    def rename_during_summarize(title, transcript, cfg):
+        meetings.rename_speaker(meeting.stem, "Speaker 1", "Chris")
+        return ("Overview: launching Friday.", "qwen3:0.6b")
+
+    with mock.patch("superflow.hub_api.llm.summarize_meeting", side_effect=rename_during_summarize):
+        res = hub("POST", f"/api/meetings/{meeting.stem}/summarize")
+    assert res.status == 200
+    assert "**Chris:** Launch Friday." in res.json["meeting"]["transcript"]
+    assert res.json["ai_summary"] == "Overview: launching Friday."
+
+    def delete_during_summarize(title, transcript, cfg):
+        meetings.delete_meeting(meeting.stem)
+        return ("Should not resurrect.", "qwen3:0.6b")
+
+    with mock.patch("superflow.hub_api.llm.summarize_meeting", side_effect=delete_during_summarize):
+        gone = hub("POST", f"/api/meetings/{meeting.stem}/summarize")
+    assert gone.status == 404
+    assert meetings.read_meeting(meeting.stem) is None
+
+    m2 = meetings.new_meeting().save(status="", transcript="[0:00] **You:** Timeout check.")
+    timeout_err = UserError("Local AI request failed (timed out).")
+    with mock.patch("superflow.hub_api.llm.summarize_meeting", side_effect=timeout_err):
+        timeout_res = hub("POST", f"/api/meetings/{m2.stem}/summarize")
+    assert timeout_res.status == 503
+
+    with mock.patch("superflow.hub_api.llm.generate_insights", side_effect=UserError("Local AI error (HTTP 500).")):
+        ins_err = hub("POST", "/api/insights/generate")
+    assert ins_err.status == 503

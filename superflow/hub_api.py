@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import desktop, meetings, notes, settings
+from . import desktop, llm, meetings, notes, settings
 from .audio import microphones
 from .engine import Engine
 from .errors import UserError
@@ -486,10 +486,74 @@ def _read_meeting(hub: HubHandler) -> Any:
     meeting = _meeting(hub)
     return {
         **meeting.summary(),
+        "ai_summary": meeting.ai_summary,
         "transcript": meeting.transcript,
         "markdown": meeting.markdown(),
         "speakers": meetings.speakers_in(meeting.transcript),
     }
+
+
+def _llm_error_status(error: UserError) -> HTTPStatus:
+    """Map local LLM errors: bad user/input state -> 400, upstream/connection/timeout -> 503."""
+    msg = str(error).lower()
+    if "no transcript" in msg or "record a few dictations" in msg or "localhost" in msg:
+        return HTTPStatus.BAD_REQUEST
+    return HTTPStatus.SERVICE_UNAVAILABLE
+
+
+@route("POST", "/api/meetings/([^/]+)/summarize")
+def _summarize_meeting(hub: HubHandler) -> Any:
+    meeting = _meeting(hub)
+    if meeting.status == meetings.RECORDING:
+        raise HubError(HTTPStatus.CONFLICT, "Stop the meeting recording before summarizing.")
+    if meeting.status:
+        raise HubError(HTTPStatus.CONFLICT, "Wait for the meeting transcript to finish before summarizing.")
+    cfg = settings.load()
+    try:
+        summary, model = llm.summarize_meeting(meeting.title, meeting.transcript, cfg)
+    except UserError as error:
+        raise HubError(_llm_error_status(error), str(error)) from None
+    latest = meetings.read_meeting(meeting.stem)
+    if latest is None:
+        raise HubError(HTTPStatus.NOT_FOUND, "This meeting was deleted while summarizing.")
+    updated = latest.save(ai_summary=summary)
+    hub.engine.saved_things_changed("meetings")
+    return {
+        "stem": updated.stem,
+        "ai_summary": updated.ai_summary,
+        "model": model,
+        "meeting": {
+            **updated.summary(),
+            "ai_summary": updated.ai_summary,
+            "transcript": updated.transcript,
+            "markdown": updated.markdown(),
+            "speakers": meetings.speakers_in(updated.transcript),
+        },
+    }
+
+
+@route("GET", "/api/llm/status")
+def _llm_status(hub: HubHandler) -> Any:
+    cfg = settings.load()
+    info = llm.list_models(cfg["llm_url"])
+    resolved = llm.resolve_model(cfg["llm_model"], info["models"]) if info["available"] else cfg["llm_model"]
+    return {
+        **info,
+        "selected_model": cfg["llm_model"],
+        "resolved_model": resolved,
+        "polish_mode": cfg["polish_mode"],
+    }
+
+
+@route("POST", "/api/insights/generate")
+def _generate_insights(hub: HubHandler) -> Any:
+    cfg = settings.load()
+    rows = hub.engine.history.rows()
+    try:
+        insights, model, count = llm.generate_insights(rows, cfg)
+    except UserError as error:
+        raise HubError(_llm_error_status(error), str(error)) from None
+    return {"insights": insights, "count": count, "model": model}
 
 
 @route("POST", "/api/meetings/([^/]+)/rename-speaker")
@@ -506,6 +570,7 @@ def _rename_meeting_speaker(hub: HubHandler) -> Any:
         "ok": True,
         "meeting": {
             **updated.summary(),
+            "ai_summary": updated.ai_summary,
             "transcript": updated.transcript,
             "markdown": updated.markdown(),
             "speakers": meetings.speakers_in(updated.transcript),

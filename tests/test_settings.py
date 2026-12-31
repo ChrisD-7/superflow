@@ -129,3 +129,10 @@ def test_meeting_diarize_defaults_false_and_validates_bool():
     assert settings.load()["meeting_diarize"] is True
     with pytest.raises(settings.SettingsError, match="meeting_diarize"):
         settings.update({"meeting_diarize": "yes"})
+
+
+@pytest.mark.parametrize("bad_url", ["http://127.0.0.1:abc", "http://localhost:99999", "https://127.0.0.1:11434"])
+def test_local_llm_url_rejects_bad_ports_and_schemes(bad_url):
+    with pytest.raises(settings.SettingsError, match="llm_url"):
+        settings.update({"llm_url": bad_url})
+    assert settings.load()["llm_url"] == "http://127.0.0.1:11434"

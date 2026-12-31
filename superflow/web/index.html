@@ -318,6 +318,17 @@
                 <p class="signature-foot">Measured across your recent voice sessions.</p>
               </div>
             </div>
+
+            <div class="hairline-card ai-insights-card">
+              <div class="ai-insights-head">
+                <div>
+                  <span class="micro-label">LOCAL AI INSIGHTS</span>
+                  <p class="setting-desc" id="insights-ai-meta">Analyze your recent dictations locally to surface recurring topics and phrasing patterns.</p>
+                </div>
+                <button class="btn btn-secondary" id="btn-generate-insights" type="button">Generate AI Insights</button>
+              </div>
+              <div class="markdown-body ai-insights-body" id="insights-ai-body" hidden></div>
+            </div>
           </section>
 
           <!-- 4. DICTIONARY -->
@@ -505,6 +516,28 @@
 
                   <div class="setting-row">
                     <div class="setting-info">
+                      <label for="setting-meeting-call-detect" class="setting-label">Detect active calls</label>
+                      <p class="setting-desc">Offer to record on the pill when Zoom, Teams, Slack, Discord, or a browser call uses the mic.</p>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="setting-meeting-call-detect">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-meeting-auto-stop" class="setting-label">Auto-stop when call ends</label>
+                      <p class="setting-desc">Stop a detected meeting once the call app leaves the mic and both tracks stay quiet for a minute.</p>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="setting-meeting-auto-stop">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
                       <label for="setting-language" class="setting-label">Language</label>
                       <p class="setting-desc">Choose your language if you always speak the same one. The text gets better.</p>
                     </div>
@@ -522,6 +555,55 @@
                       <option value="auto">Automatic</option>
                       <option value="cpu">Processor only</option>
                     </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <span class="micro-label">LOCAL AI</span>
+                <div class="hairline-card settings-card">
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-polish-mode" class="setting-label">Dictation polish</label>
+                      <p class="setting-desc">Rewrite dictations locally to fix self-corrections and grammar, or shape speech into an accurate prompt. Falls back cleanly if Ollama is offline.</p>
+                    </div>
+                    <select id="setting-polish-mode" class="select-input">
+                      <option value="off">Off (instant)</option>
+                      <option value="clean">Clean speech</option>
+                      <option value="prompt">Prompt mode</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-llm-model" class="setting-label">Model</label>
+                      <p class="setting-desc">Shared across dictation polish, meeting summaries, and AI insights (LFM2, Qwen3, Gemma, Granite).</p>
+                    </div>
+                    <select id="setting-llm-model" class="select-input">
+                      <option value="qwen3:0.6b">qwen3:0.6b</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-llm-url" class="setting-label">Local server</label>
+                      <p class="setting-desc" id="llm-status-note">Localhost only (Ollama or OpenAI-compatible <code>/v1</code>).</p>
+                    </div>
+                    <div class="setting-inline-actions">
+                      <input type="text" id="setting-llm-url" class="select-input" placeholder="http://127.0.0.1:11434" autocomplete="off">
+                      <span class="meta-chip" id="llm-status-badge">Checking…</span>
+                    </div>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-info">
+                      <label for="setting-mcp-enabled" class="setting-label">Local MCP server (read-only)</label>
+                      <p class="setting-desc">Let local AI tools read meetings and dictations via <code>superflow mcp</code> over stdio.</p>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="setting-mcp-enabled">
+                      <span class="slider"></span>
+                    </label>
                   </div>
                 </div>
               </div>

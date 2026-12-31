@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 THEMES = ("light", "dark")
 DEVICES = ("auto", "cpu")
 INSERT_MODES = ("auto", "clipboard", "uinput")
+POLISH_MODES = ("off", "clean", "prompt")
 LONGEST_TEXT = 20_000  # Characters in one snippet. Stops an accident from filling the file.
 
 
@@ -53,6 +54,23 @@ def _name(value: Any) -> str:
     if not (name := _text(value)):
         raise SettingsError("must not be empty")
     return name
+
+
+def _local_url(value: Any) -> str:
+    """Allow only localhost HTTP endpoints so speech and notes never leave this computer."""
+    text = _text(value).rstrip("/")
+    if not text:
+        return ""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(text)
+    try:
+        _ = parts.port
+    except ValueError:
+        raise SettingsError("must have a valid port number") from None
+    if parts.scheme != "http" or parts.hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise SettingsError("must be a localhost URL (http://127.0.0.1 or http://localhost)")
+    return text
 
 
 def _one_of(*choices: str) -> Callable[[Any], str]:
@@ -114,6 +132,12 @@ SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     "input_source": ("", _text),
     "meeting_system_audio": (True, _yes_or_no),
     "meeting_diarize": (False, _yes_or_no),
+    "meeting_call_detect": (False, _yes_or_no),
+    "meeting_auto_stop": (True, _yes_or_no),
+    "polish_mode": ("off", _one_of(*POLISH_MODES)),
+    "llm_url": ("http://127.0.0.1:11434", _local_url),
+    "llm_model": ("qwen3:0.6b", _text),
+    "mcp_enabled": (False, _yes_or_no),
     "edge_monitor": (1, _number),
     "edge_x": (None, _number_or_nothing),
     "edge_y": (None, _number_or_nothing),

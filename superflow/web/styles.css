@@ -1590,6 +1590,46 @@ kbd {
   color: var(--text-muted);
 }
 
+.meta-chip-ok {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+[data-theme="dark"] .meta-chip-ok {
+  color: #6ee7b7;
+}
+
+.ai-summary-card {
+  border: 1px solid var(--border-sheet);
+  background: var(--bg-soft);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.ai-summary-card .markdown-body {
+  margin-top: 8px;
+}
+
+.ai-insights-card {
+  margin-top: 16px;
+  padding: 18px 20px;
+}
+
+.ai-insights-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ai-insights-body {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-sheet);
+}
+
 @media (max-width: 880px) {
   .content-scroll { padding: 12px 20px 32px; }
   .home-layout, .split-pane, .insights-bento, .scratchpad-layout {

@@ -21,7 +21,15 @@ WAITING = "waiting for transcription"
 _STEM = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _STARTED = re.compile(r"meeting-(\d{8}-\d{6})")
 _SPEAKER = re.compile(r"^\[\d+:\d{2}(?::\d{2})?\] \*\*([^*:\n]+):\*\*", re.MULTILINE)
+_SUMMARY_HEADING = re.compile(r"^## Summary[ \t]*$", re.MULTILINE)
+_TRANSCRIPT_HEADING = re.compile(r"^## Transcript[ \t]*$", re.MULTILINE)
+_RESERVED_HEADING = re.compile(r"^## (Summary|Transcript)[ \t]*$", re.MULTILINE | re.IGNORECASE)
 _EMPTY = "(No speech recognized)"
+
+
+def _sanitize_summary(summary: str) -> str:
+    """Demote reserved section headings inside an AI summary so they cannot split the note."""
+    return _RESERVED_HEADING.sub(r"### \1", summary).strip()
 
 
 @dataclass(frozen=True)
@@ -37,6 +45,7 @@ class Meeting:
     status: str = ""
     problem: str = ""
     transcript: str = ""
+    ai_summary: str = ""
 
     @property
     def note(self) -> Path:
@@ -63,11 +72,15 @@ class Meeting:
             "Problem": self.problem,
         }
         lines = "\n".join(f"- {name}: {value}" for name, value in details.items() if value)
+        summary_clean = _sanitize_summary(self.ai_summary)
+        summary_block = f"## Summary\n\n{summary_clean}\n\n" if summary_clean else ""
         text = self.transcript.strip() or ("" if self.status else _EMPTY)
-        return f"# {self.title}\n\n{lines}\n\n## Transcript\n\n{text}\n"
+        return f"# {self.title}\n\n{lines}\n\n{summary_block}## Transcript\n\n{text}\n"
 
     def save(self, **changes: object) -> Meeting:
         """Write the note, with these changes, and return the new version."""
+        if "ai_summary" in changes and isinstance(changes["ai_summary"], str):
+            changes["ai_summary"] = _sanitize_summary(changes["ai_summary"])
         updated = replace(self, **changes)  # type: ignore[arg-type]
         write_private(updated.note, updated.markdown())
         return updated
@@ -85,6 +98,7 @@ class Meeting:
             "problem": self.problem,
             "preview": " ".join(self.transcript.split())[:160],
             "has_audio": self.audio.exists(),
+            "has_summary": bool(self.ai_summary.strip()),
         }
 
 
@@ -110,7 +124,20 @@ def read_meeting(stem: str) -> Meeting | None:
     except FileNotFoundError:
         return None
 
-    head, _, transcript = text.partition("## Transcript")
+    transcript_match = _TRANSCRIPT_HEADING.search(text)
+    if transcript_match:
+        head = text[: transcript_match.start()]
+        transcript = text[transcript_match.end() :]
+    else:
+        head = text
+        transcript = ""
+
+    ai_summary = ""
+    summary_match = _SUMMARY_HEADING.search(head)
+    if summary_match:
+        ai_summary = head[summary_match.end() :].strip()
+        head = head[: summary_match.start()]
+
     found = dict(re.findall(r"^- (\w+): *(.*)$", head, re.MULTILINE))
     title = re.search(r"^# (.+)$", head, re.MULTILINE)
     seconds = re.match(r"\d+(?:\.\d+)?", found.get("Duration", ""))
@@ -127,7 +154,8 @@ def read_meeting(stem: str) -> Meeting | None:
         model=found.get("Model", ""),
         status=found.get("Status", ""),
         problem=found.get("Problem", ""),
-        transcript=transcript.strip() if transcript else head.strip(),
+        transcript=transcript.strip() if transcript_match else head.strip(),
+        ai_summary=ai_summary,
     )
 
 
